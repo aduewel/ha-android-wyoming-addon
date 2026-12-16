@@ -40,9 +40,11 @@ class BridgeService : Service() {
                 val loopback = intent.getBooleanExtra("loopback", false)
                 val probe = intent.getBooleanExtra("probe", false)
                 val support = intent.getBooleanExtra("support", false)
+                val download = intent.getStringExtra("download")
                 when {
                     probe -> sttHandler?.micProbe()
                     support -> sttHandler?.dumpSupport()
+                    !download.isNullOrEmpty() -> downloadModels(download)
                     else -> sttHandler?.micTest(offline, loopback)
                 }
             }

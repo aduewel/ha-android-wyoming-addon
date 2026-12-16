@@ -277,7 +277,7 @@ class SttHandler(
             }
             if (listening) return@post
             // Invalidate any pending stop from a previous session.
-            stopGeneration++
+            cancelFallbackStop()
             lastPartialText = null
             finalResultSent = false
 
@@ -342,14 +342,8 @@ class SttHandler(
         // never delivers the final onResults for EXTRA_AUDIO_SOURCE streams.
         // Give it a short grace period; if no final result arrives, finalise
         // with the last partial instead of waiting for the long fallback.
-        val generation = ++stopGeneration
-        val task =
-            Runnable {
-                if (generation != stopGeneration) return@Runnable
-                finalizeWithLastPartial()
-            }
-        fallbackStopTask = task
-        mainHandler.postDelayed(task, FINALIZE_GRACE_MS)
+        // Late partials arriving after the stop reschedule the deadline.
+        scheduleFinalize(FINALIZE_GRACE_MS)
     }
 
     private fun finalizeWithLastPartial() {
@@ -372,6 +366,18 @@ class SttHandler(
         stopGeneration++
         fallbackStopTask?.let { mainHandler.removeCallbacks(it) }
         fallbackStopTask = null
+    }
+
+    private fun scheduleFinalize(delayMs: Long) {
+        cancelFallbackStop()
+        val generation = stopGeneration
+        val task =
+            Runnable {
+                if (generation != stopGeneration) return@Runnable
+                finalizeWithLastPartial()
+            }
+        fallbackStopTask = task
+        mainHandler.postDelayed(task, delayMs)
     }
 
     private val listener =
@@ -430,6 +436,7 @@ class SttHandler(
                     results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
+                        ?.trim()
                         .orEmpty()
                 Log.i(TAG, "[${ts()}] onResults: $text")
                 session?.send(Event("transcript", JSONObject().put("text", text)))
@@ -440,10 +447,15 @@ class SttHandler(
                     partialResults
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
+                        ?.trim()
                 Log.i(TAG, "[${ts()}] onPartialResults: $text")
                 if (!text.isNullOrEmpty()) {
                     lastPartialText = text
                     session?.send(Event("transcript", JSONObject().put("text", text).put("final", false)))
+                    // A partial arriving after audio-stop means Soda is still
+                    // decoding the tail: push the finalize deadline out so we
+                    // do not cut the transcript short.
+                    if (!listening) scheduleFinalize(FINALIZE_GRACE_MS)
                 }
             }
 
@@ -454,9 +466,10 @@ class SttHandler(
         private const val TAG = "SttHandler"
         private const val SAMPLE_RATE = 16000
         private const val CHANNELS = 1
-        // Grace period after audio-stop before finalising with the last
-        // partial result, in case the recognizer never delivers onResults.
-        private const val FINALIZE_GRACE_MS = 3000L
+        // Grace period after audio-stop (or after a late partial result that
+        // arrives post-stop) before finalising with the last partial, in case
+        // the recognizer never delivers onResults.
+        private const val FINALIZE_GRACE_MS = 1500L
 
         /** Languages commonly available on-device; used for the info payload. */
         private fun knownLanguages(): List<String> =
