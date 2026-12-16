@@ -1,0 +1,131 @@
+name: Builder
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "*"
+  pull_request:
+  release:
+    types:
+      - published
+
+env:
+  ARCHITECTURES: '["amd64", "aarch64"]'
+  IMAGE_NAME: android-wyoming
+  # Pin the builder action release (see https://github.com/home-assistant/builder/releases)
+  BUILDER_VERSION: "2026.09.0"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build debug APK
+        working-directory: android-app
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-apk
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+
+  init:
+    name: Initialize build
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      tags: ${{ steps.tags.outputs.tags }}
+      version: ${{ steps.tags.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Get build matrix
+        id: matrix
+        uses: home-assistant/builder/actions/prepare-multi-arch-matrix@${{ env.BUILDER_VERSION }}
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+
+      - name: Compute image tags
+        id: tags
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            {
+              echo "tags<<EOF"
+              echo "${GITHUB_REF_NAME}"
+              echo "latest"
+              echo "EOF"
+              echo "version=${GITHUB_REF_NAME}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "tags<<EOF"
+              echo "dev"
+              echo "EOF"
+              echo "version=0.0.0-dev+${GITHUB_SHA::7}"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.arch }} image
+    needs: [apk, init]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read # To check out the code
+      id-token: write # Write needed for Cosign signing (issue OIDC token for signing)
+      packages: write # To push built images to GitHub Container Registry
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.init.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bridge-apk
+
+      - name: Place APK into add-on build context
+        run: mv app-debug.apk android_wyoming/bridge.apk
+
+      - name: Build image
+        uses: home-assistant/builder/actions/build-image@${{ env.BUILDER_VERSION }}
+        with:
+          arch: ${{ matrix.arch }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image: ${{ matrix.image }}
+          image-tags: ${{ needs.init.outputs.tags }}
+          push: ${{ github.event_name != 'pull_request' }}
+          skip-existing: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          version: ${{ needs.init.outputs.version }}
+          context: android_wyoming
+
+  manifest:
+    name: Publish multi-arch manifest
+    needs: [init, build]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # Write needed for Cosign signing (issue OIDC token for signing)
+      packages: write # To push the manifest to GitHub Container Registry
+    steps:
+      - name: Publish multi-arch manifest
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@${{ env.BUILDER_VERSION }}
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: ${{ needs.init.outputs.tags }}
+          skip-existing: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}

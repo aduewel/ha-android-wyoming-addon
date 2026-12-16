@@ -1,0 +1,94 @@
+package dev.local.wyomingbridge.wyoming
+
+import android.util.Log
+import java.io.BufferedInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+
+/**
+ * Minimal Wyoming protocol TCP server bound to the loopback interface.
+ * Each accepted connection is served on its own thread; framed events are
+ * dispatched to [handler].
+ */
+class WyomingServer(
+    private val port: Int,
+    private val name: String,
+    private val handler: SessionHandler,
+) {
+    interface Session {
+        fun send(event: Event)
+    }
+
+    interface SessionHandler {
+        fun onConnect(session: Session) {}
+
+        fun onEvent(event: Event, session: Session)
+
+        fun onDisconnect(session: Session) {}
+    }
+
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile private var running = false
+
+    fun start() {
+        if (running) return
+        running = true
+        Thread(
+            {
+                try {
+                    val socket =
+                        ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
+                    serverSocket = socket
+                    Log.i(TAG, "Wyoming $name server listening on 127.0.0.1:$port")
+                    while (running) {
+                        val client = socket.accept()
+                        Thread({ handleClient(client) }, "wyoming-$name-client").start()
+                    }
+                } catch (e: Exception) {
+                    if (running) Log.e(TAG, "Wyoming $name server error", e)
+                }
+            },
+            "wyoming-$name-server",
+        ).start()
+    }
+
+    fun stop() {
+        running = false
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleClient(client: Socket) {
+        val input = BufferedInputStream(client.getInputStream())
+        val output = client.getOutputStream()
+        val session =
+            object : Session {
+                override fun send(event: Event) {
+                    synchronized(output) { event.write(output) }
+                }
+            }
+        handler.onConnect(session)
+        try {
+            while (running) {
+                val event = Event.read(input) ?: break
+                handler.onEvent(event, session)
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Wyoming $name client disconnected: ${e.message}")
+        } finally {
+            handler.onDisconnect(session)
+            try {
+                client.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "WyomingServer"
+    }
+}

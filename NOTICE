@@ -1,0 +1,32 @@
+Android Wyoming Voice Bridge
+Copyright 2026 André Düwel
+
+This product includes software developed for the Home Assistant ecosystem.
+
+Third-party components
+======================
+
+This product bundles or depends on the following third-party works:
+
+1. Android platform tools (adb)
+   Part of the Android SDK platform-tools, distributed by Google LLC.
+   License: Apache License 2.0
+   https://developer.android.com/tools/adb
+
+2. Wyoming protocol
+   Open voice protocol specification and reference implementation.
+   Copyright the Open Home Foundation contributors.
+   License: Apache License 2.0
+   https://github.com/OHF-Voice/wyoming
+
+3. AndroidX libraries (if used by the Android app)
+   Copyright The Android Open Source Project contributors.
+   License: Apache License 2.0
+   https://developer.android.com/jetpack/androidx
+
+4. Home Assistant add-on base images
+   Base Docker images published by the Home Assistant project.
+   License: varies per base image (see image documentation)
+   https://github.com/home-assistant/docker-base
+
+The full text of the Apache License 2.0 is available in the LICENSE file.

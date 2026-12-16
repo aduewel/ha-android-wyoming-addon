@@ -1,0 +1,108 @@
+package dev.local.wyomingbridge
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import dev.local.wyomingbridge.wyoming.SttHandler
+import dev.local.wyomingbridge.wyoming.TtsHandler
+import dev.local.wyomingbridge.wyoming.WyomingServer
+
+/**
+ * Foreground service hosting the two Wyoming TCP servers:
+ *  - STT (speech-to-text) on [EXTRA_STT_PORT]
+ *  - TTS (text-to-speech) on [EXTRA_TTS_PORT]
+ *
+ * Started by the Home Assistant add-on via
+ * `adb shell am start-foreground-service -n dev.local.wyomingbridge/.BridgeService`.
+ */
+class BridgeService : Service() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var sttServer: WyomingServer? = null
+    private var ttsServer: WyomingServer? = null
+    private var sttHandler: SttHandler? = null
+    private var ttsHandler: TtsHandler? = null
+
+    @Volatile private var running = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val sttPort = intent?.getIntExtra(EXTRA_STT_PORT, DEFAULT_STT_PORT) ?: DEFAULT_STT_PORT
+        val ttsPort = intent?.getIntExtra(EXTRA_TTS_PORT, DEFAULT_TTS_PORT) ?: DEFAULT_TTS_PORT
+        val language = intent?.getStringExtra(EXTRA_LANGUAGE) ?: DEFAULT_LANGUAGE
+
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification(sttPort, ttsPort),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+        )
+
+        if (!running) {
+            running = true
+            val stt = SttHandler(this, mainHandler, language)
+            val tts = TtsHandler(this, mainHandler)
+            sttHandler = stt
+            ttsHandler = tts
+            sttServer = WyomingServer(sttPort, "stt", stt).also { it.start() }
+            ttsServer = WyomingServer(ttsPort, "tts", tts).also { it.start() }
+            Log.i(TAG, "Bridge started: stt=$sttPort tts=$ttsPort language=$language")
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        sttServer?.stop()
+        ttsServer?.stop()
+        sttHandler?.destroy()
+        ttsHandler?.destroy()
+        sttServer = null
+        ttsServer = null
+        sttHandler = null
+        ttsHandler = null
+        Log.i(TAG, "Bridge stopped")
+        super.onDestroy()
+    }
+
+    private fun buildNotification(sttPort: Int, ttsPort: Int): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel =
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.channel_description)
+            }
+        manager.createNotificationChannel(channel)
+
+        return Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text, sttPort, ttsPort))
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        const val EXTRA_STT_PORT = "stt_port"
+        const val EXTRA_TTS_PORT = "tts_port"
+        const val EXTRA_LANGUAGE = "language"
+
+        const val DEFAULT_STT_PORT = 10300
+        const val DEFAULT_TTS_PORT = 10200
+        const val DEFAULT_LANGUAGE = "de-DE"
+
+        private const val CHANNEL_ID = "bridge"
+        private const val NOTIFICATION_ID = 1
+        private const val TAG = "BridgeService"
+    }
+}

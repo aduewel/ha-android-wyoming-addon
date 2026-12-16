@@ -1,1 +1,86 @@
-# ha-android-wyoming-addon
+# Android Wyoming Voice Bridge
+
+Turn a spare Android phone (Pixel 6–10 and other Android 13+ devices) into a
+low-power, fully local **speech coprocessor (STT & TTS)** for Home Assistant
+via the [Wyoming protocol](https://github.com/OHF-Voice/wyoming) — connected
+over USB.
+
+**Why?** It offloads speech recognition and synthesis from resource-constrained
+Home Assistant hosts (Raspberry Pi, mini PCs) and keeps the GPU VRAM of a
+separate LLM server free for local language models.
+
+[![Open your Home Assistant instance and show the add-on repository with this repository's URL pre-filled.](https://my.home-assistant.io/badges/supervisor_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_addon_repository/?repository=https%3A%2F%2Fgithub.com%2Fduewel1982%2Fha-android-wyoming-addon)
+
+## How it works
+
+```text
+Home Assistant (HAOS / Supervisor)
+  └── Add-on "android_wyoming"  ── USB/ADB ──  Android phone
+        ├── adb watchdog + auto-provisioning      (run.sh)
+        ├── adb forward tcp:10300 (STT)
+        └── adb forward tcp:10200 (TTS)
+                                                  └── Wyoming Bridge App (Kotlin)
+                                                        ├── TCP server 10300 → SpeechRecognizer (on-device)
+                                                        └── TCP server 10200 → TextToSpeech (offline neural voices)
+```
+
+- The **add-on** keeps the USB connection alive (persistent ADB keys in
+  `/data`, auto-reconnect, APK install, Doze whitelist) and advertises the
+  phone to Home Assistant via Supervisor discovery.
+- The **Android app** runs a foreground service with two Wyoming TCP servers.
+  Audio is injected into the on-device speech recognizer through
+  `RecognizerIntent.EXTRA_AUDIO_SOURCE` (a pipe), so the phone's microphone is
+  not used at all.
+- Everything runs locally: no cloud, no API keys.
+
+## Repository layout
+
+| Path | Description |
+| --- | --- |
+| `android-app/` | Kotlin app (single APK, `arm64-v8a`, minSdk 33) |
+| `android_wyoming/` | Home Assistant Supervisor add-on |
+| `docs/SPECIFICATION.md` | Architecture & project specification |
+| `.github/workflows/builder.yaml` | Multi-arch image build (amd64 + aarch64) → GHCR |
+
+## Installation
+
+1. Add this repository as an add-on repository in Home Assistant
+   (Settings → Apps → ⋮ → Repositories, or use the badge above).
+2. Install **Android Wyoming Voice Bridge**.
+3. Connect the Android phone via USB, enable *Developer options* → *USB
+   debugging*, and confirm *"Always allow from this computer"* when prompted.
+4. Start the add-on. It installs the bridge APK on the phone, sets up port
+   forwardings and sends discovery to Home Assistant.
+5. Two discovered integrations appear (one for STT, one for TTS) — confirm
+   both under *Settings → Devices & services*, then use them in your Assist
+   voice pipeline.
+
+### Recommended phone settings
+
+- Screen lock: *None* (for unattended reboots)
+- Battery: enable the 80 % charge limit where available (Pixel 8+)
+- The add-on whitelists the app from Doze automatically.
+
+## Configuration
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `default_language` | string | `de-DE` | Preferred STT/TTS language |
+| `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone automatically |
+
+## Building from source
+
+```bash
+# Android app (requires JDK 17+, Android SDK 36)
+cd android-app && ./gradlew assembleRelease
+
+# Add-on image (requires Docker)
+docker build -t android-wyoming local:dev android_wyoming/
+```
+
+CI builds multi-arch images to `ghcr.io` on every release
+(see `.github/workflows/builder.yaml`).
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).

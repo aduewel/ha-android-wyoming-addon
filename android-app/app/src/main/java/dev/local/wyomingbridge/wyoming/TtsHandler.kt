@@ -1,0 +1,209 @@
+package dev.local.wyomingbridge.wyoming
+
+import android.content.Context
+import android.os.Handler
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
+
+/**
+ * Wyoming TTS handler: synthesizes text with the offline [TextToSpeech]
+ * engine, streams the resulting WAV back as audio-start/audio-chunk/audio-stop
+ * events.
+ */
+class TtsHandler(
+    private val context: Context,
+    private val mainHandler: Handler,
+) : WyomingServer.SessionHandler {
+
+    private var tts: TextToSpeech? = null
+    private var ready = false
+    private var session: WyomingServer.Session? = null
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    init {
+        mainHandler.post {
+            tts =
+                TextToSpeech(context) { status ->
+                    ready = status == TextToSpeech.SUCCESS
+                    if (!ready) Log.e(TAG, "TextToSpeech init failed: $status")
+                }
+        }
+    }
+
+    override fun onConnect(session: WyomingServer.Session) {
+        this.session = session
+    }
+
+    override fun onEvent(event: Event, session: WyomingServer.Session) {
+        this.session = session
+        when (event.type) {
+            "describe" -> session.send(Event("info", InfoBuilder.build(emptyList(), installedVoices())))
+
+            "synthesize" -> {
+                val text = event.data.optString("text")
+                if (text.isEmpty()) {
+                    session.send(Event("error", JSONObject().put("text", "Empty synthesize request")))
+                    return
+                }
+                val voiceName = event.data.optJSONObject("voice")?.optString("name").orEmpty()
+                synthesize(text, voiceName, session)
+            }
+        }
+    }
+
+    override fun onDisconnect(session: WyomingServer.Session) {
+        this.session = null
+    }
+
+    fun destroy() {
+        ioExecutor.shutdown()
+        mainHandler.post {
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+        }
+    }
+
+    /** Offline voices currently installed on the device. */
+    fun installedVoices(): List<JSONObject> {
+        val engine = tts ?: return emptyList()
+        return engine.voices
+            .filter { !it.isNetworkConnectionRequired }
+            .map { voice ->
+                JSONObject()
+                    .put("name", voice.name)
+                    .put("languages", JSONArray(listOf(voice.locale.toLanguageTag())))
+                    .put("installed", true)
+            }
+    }
+
+    private fun synthesize(text: String, voiceName: String, session: WyomingServer.Session) {
+        mainHandler.post {
+            val engine = tts
+            if (engine == null || !ready) {
+                session.send(Event("error", JSONObject().put("text", "TextToSpeech not ready")))
+                return@post
+            }
+            if (voiceName.isNotEmpty()) {
+                engine.voices.firstOrNull { it.name == voiceName }?.let { engine.voice = it }
+            }
+            val file = File.createTempFile("wyoming-tts", ".wav", context.cacheDir)
+            val utteranceId = "wyoming-${System.nanoTime()}"
+            engine.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+
+                    override fun onDone(utteranceId: String?) {
+                        ioExecutor.execute { streamWav(file, session) }
+                    }
+
+                    override fun onError(utteranceId: String?) {
+                        session.send(Event("error", JSONObject().put("text", "Synthesis failed")))
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        session.send(
+                            Event("error", JSONObject().put("text", "Synthesis failed: $errorCode").put("code", errorCode.toString())),
+                        )
+                    }
+                },
+            )
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        }
+    }
+
+    private fun streamWav(file: File, session: WyomingServer.Session) {
+        try {
+            RandomAccessFile(file, "r").use { raf ->
+                val riff = ByteArray(12)
+                raf.readFully(riff)
+                if (String(riff, 0, 4) != "RIFF" || String(riff, 8, 4) != "WAVE") {
+                    session.send(Event("error", JSONObject().put("text", "Unexpected WAV header")))
+                    return
+                }
+
+                var rate = 0
+                var channels = 0
+                var bits = 0
+                var dataOffset = -1L
+                var dataLength = 0
+
+                while (true) {
+                    val chunkHeader = ByteArray(8)
+                    if (raf.read(chunkHeader) != 8) break
+                    val chunkId = String(chunkHeader, 0, 4)
+                    val chunkSize =
+                        ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                    when (chunkId) {
+                        "fmt " -> {
+                            val fmt = ByteArray(chunkSize)
+                            raf.readFully(fmt)
+                            channels = ByteBuffer.wrap(fmt, 2, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
+                            rate = ByteBuffer.wrap(fmt, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                            bits = ByteBuffer.wrap(fmt, 14, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
+                        }
+                        "data" -> {
+                            dataOffset = raf.filePointer
+                            dataLength = chunkSize
+                        }
+                    }
+                    // Chunks are word-aligned.
+                    val skip = chunkSize + (chunkSize % 2)
+                    if (chunkId != "data") raf.seek(raf.filePointer + skip)
+                }
+
+                if (dataOffset < 0 || rate == 0) {
+                    session.send(Event("error", JSONObject().put("text", "WAV has no data chunk")))
+                    return
+                }
+
+                val width = bits / 8
+                val chunkFormat =
+                    JSONObject()
+                        .put("rate", rate)
+                        .put("width", width)
+                        .put("channels", channels)
+
+                session.send(Event("audio-start", JSONObject(chunkFormat.toString())))
+                raf.seek(dataOffset)
+                val buffer = ByteArray(CHUNK_SIZE)
+                var remaining = dataLength.toLong()
+                while (remaining > 0) {
+                    val wanted = minOf(buffer.size.toLong(), remaining).toInt()
+                    val read = raf.read(buffer, 0, wanted)
+                    if (read <= 0) break
+                    session.send(
+                        Event(
+                            "audio-chunk",
+                            JSONObject(chunkFormat.toString()),
+                            if (read == buffer.size) buffer else buffer.copyOf(read),
+                        ),
+                    )
+                    remaining -= read
+                }
+                session.send(Event("audio-stop"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to stream WAV", e)
+            try {
+                session.send(Event("error", JSONObject().put("text", "Failed to stream audio: ${e.message}")))
+            } catch (_: Exception) {
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    companion object {
+        private const val TAG = "TtsHandler"
+        private const val CHUNK_SIZE = 4096
+    }
+}

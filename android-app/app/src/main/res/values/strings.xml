@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wyoming Bridge</string>
+    <string name="status_starting">Bridge service starting…</string>
+    <string name="status_running">Bridge service running</string>
+    <string name="start_service">Start bridge service</string>
+    <string name="channel_name">Voice bridge</string>
+    <string name="channel_description">Keeps the Wyoming STT/TTS servers alive</string>
+    <string name="notification_title">Wyoming Voice Bridge</string>
+    <string name="notification_text">STT on port %1$d · TTS on port %2$d</string>
+</resources>
