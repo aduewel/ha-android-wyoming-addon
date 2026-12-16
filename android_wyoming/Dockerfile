@@ -28,7 +28,7 @@ HEALTHCHECK --start-period=5m --start-interval=10s --interval=60s \
 LABEL \
     org.opencontainers.image.title="Home Assistant App: Android Wyoming Voice Bridge" \
     org.opencontainers.image.description="Local STT & TTS coprocessor on an Android phone via USB/ADB" \
-    org.opencontainers.image.source="https://github.com/duewel1982/ha-android-wyoming-addon" \
+    org.opencontainers.image.source="https://github.com/aduewel/ha-android-wyoming-addon" \
     org.opencontainers.image.licenses="Apache License 2.0"
 
 CMD [ "/run.sh" ]

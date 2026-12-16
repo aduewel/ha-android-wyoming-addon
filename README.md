@@ -9,7 +9,7 @@ over USB.
 Home Assistant hosts (Raspberry Pi, mini PCs) and keeps the GPU VRAM of a
 separate LLM server free for local language models.
 
-[![Open your Home Assistant instance and show the add-on repository with this repository's URL pre-filled.](https://my.home-assistant.io/badges/supervisor_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_addon_repository/?repository=https%3A%2F%2Fgithub.com%2Fduewel1982%2Fha-android-wyoming-addon)
+[![Open your Home Assistant instance and show the add-on repository with this repository's URL pre-filled.](https://my.home-assistant.io/badges/supervisor_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_addon_repository/?repository=https%3A%2F%2Fgithub.com%2Faduewel%2Fha-android-wyoming-addon)
 
 ## How it works
 

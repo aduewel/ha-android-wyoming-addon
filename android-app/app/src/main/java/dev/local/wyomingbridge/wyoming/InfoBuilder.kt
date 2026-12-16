@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Builds the `info` payload advertised in response to a `describe` event. */
 object InfoBuilder {
     private const val PROGRAM_NAME = "Android Wyoming Voice Bridge"
-    private const val ATTRIBUTION_URL = "https://github.com/duewel1982/ha-android-wyoming-addon"
+    private const val ATTRIBUTION_URL = "https://github.com/aduewel/ha-android-wyoming-addon"
 
     fun build(asrLanguages: List<String>, ttsVoices: List<JSONObject>): JSONObject {
         val attribution =

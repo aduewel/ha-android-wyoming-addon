@@ -4,8 +4,8 @@ description: >-
   coprocessor over USB/ADB via the Wyoming protocol.
 version: "1.0.0"
 slug: "android_wyoming"
-url: "https://github.com/duewel1982/ha-android-wyoming-addon"
-image: "ghcr.io/duewel1982/android-wyoming"
+url: "https://github.com/aduewel/ha-android-wyoming-addon"
+image: "ghcr.io/aduewel/android-wyoming"
 arch:
   - aarch64
   - amd64
