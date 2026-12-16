@@ -5,6 +5,7 @@ import java.io.BufferedInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.Executors
 
 /**
  * Minimal Wyoming protocol TCP server bound to the loopback interface.
@@ -65,10 +66,19 @@ class WyomingServer(
     private fun handleClient(client: Socket) {
         val input = BufferedInputStream(client.getInputStream())
         val output = client.getOutputStream()
+        // Socket writes happen off the calling thread: recognition callbacks
+        // arrive on the main thread, where NetworkOnMainThread would crash us.
+        val writeExecutor = Executors.newSingleThreadExecutor()
         val session =
             object : Session {
                 override fun send(event: Event) {
-                    synchronized(output) { event.write(output) }
+                    writeExecutor.execute {
+                        try {
+                            synchronized(output) { event.write(output) }
+                        } catch (e: Exception) {
+                            Log.d(TAG, "Wyoming $name send failed: ${e.message}")
+                        }
+                    }
                 }
             }
         handler.onConnect(session)
@@ -81,6 +91,7 @@ class WyomingServer(
             Log.d(TAG, "Wyoming $name client disconnected: ${e.message}")
         } finally {
             handler.onDisconnect(session)
+            writeExecutor.shutdown()
             try {
                 client.close()
             } catch (_: Exception) {

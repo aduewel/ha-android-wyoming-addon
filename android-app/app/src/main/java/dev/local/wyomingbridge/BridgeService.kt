@@ -33,6 +33,21 @@ class BridgeService : Service() {
 
     @Volatile private var running = false
 
+    private val micTestReceiver =
+        object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) {
+                val offline = intent.getBooleanExtra("offline", true)
+                val loopback = intent.getBooleanExtra("loopback", false)
+                val probe = intent.getBooleanExtra("probe", false)
+                val support = intent.getBooleanExtra("support", false)
+                when {
+                    probe -> sttHandler?.micProbe()
+                    support -> sttHandler?.dumpSupport()
+                    else -> sttHandler?.micTest(offline, loopback)
+                }
+            }
+        }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -59,8 +74,18 @@ class BridgeService : Service() {
         return START_STICKY
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        val filter = android.content.IntentFilter(ACTION_MIC_TEST)
+        registerReceiver(micTestReceiver, filter, android.content.Context.RECEIVER_EXPORTED)
+    }
+
     override fun onDestroy() {
         running = false
+        try {
+            unregisterReceiver(micTestReceiver)
+        } catch (_: Exception) {
+        }
         sttServer?.stop()
         ttsServer?.stop()
         sttHandler?.destroy()
@@ -86,6 +111,7 @@ class BridgeService : Service() {
         manager.createNotificationChannel(channel)
 
         return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text, sttPort, ttsPort))
             .setOngoing(true)
@@ -100,6 +126,8 @@ class BridgeService : Service() {
         const val DEFAULT_STT_PORT = 10300
         const val DEFAULT_TTS_PORT = 10200
         const val DEFAULT_LANGUAGE = "de-DE"
+
+        const val ACTION_MIC_TEST = "dev.local.wyomingbridge.MIC_TEST"
 
         private const val CHANNEL_ID = "bridge"
         private const val NOTIFICATION_ID = 1

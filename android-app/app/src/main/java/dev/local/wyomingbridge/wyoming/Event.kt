@@ -45,7 +45,12 @@ class Event(
             val header = JSONObject(headerLine)
             val dataLength = header.optInt("data_length", 0)
             val payloadLength = header.optInt("payload_length", 0)
-            val data = JSONObject(String(readFully(input, dataLength), Charsets.UTF_8))
+            val data =
+                if (dataLength > 0) {
+                    JSONObject(String(readFully(input, dataLength), Charsets.UTF_8))
+                } else {
+                    JSONObject()
+                }
             val payload = if (payloadLength > 0) readFully(input, payloadLength) else null
             return Event(header.getString("type"), data, payload)
         }

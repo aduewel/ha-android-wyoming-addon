@@ -116,13 +116,14 @@ class TtsHandler(
                     }
                 },
             )
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            engine.synthesizeToFile(text, null, file, utteranceId)
         }
     }
 
     private fun streamWav(file: File, session: WyomingServer.Session) {
         try {
             RandomAccessFile(file, "r").use { raf ->
+                Log.d(TAG, "WAV file ${file.name}: length=${raf.length()}")
                 val riff = ByteArray(12)
                 raf.readFully(riff)
                 if (String(riff, 0, 4) != "RIFF" || String(riff, 8, 4) != "WAVE") {
@@ -142,6 +143,8 @@ class TtsHandler(
                     val chunkId = String(chunkHeader, 0, 4)
                     val chunkSize =
                         ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                    val chunkStart = raf.filePointer - 8
+                    Log.d(TAG, "WAV chunk '$chunkId' size=$chunkSize at $chunkStart")
                     when (chunkId) {
                         "fmt " -> {
                             val fmt = ByteArray(chunkSize)
@@ -155,9 +158,10 @@ class TtsHandler(
                             dataLength = chunkSize
                         }
                     }
-                    // Chunks are word-aligned.
-                    val skip = chunkSize + (chunkSize % 2)
-                    if (chunkId != "data") raf.seek(raf.filePointer + skip)
+                    // Word-aligned; position relative to the chunk start.
+                    if (chunkId != "data") {
+                        raf.seek(chunkStart + 8 + chunkSize + (chunkSize % 2))
+                    }
                 }
 
                 if (dataOffset < 0 || rate == 0) {

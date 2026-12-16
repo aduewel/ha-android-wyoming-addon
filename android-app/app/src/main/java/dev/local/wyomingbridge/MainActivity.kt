@@ -32,12 +32,13 @@ class MainActivity : Activity() {
         ModelManager(this)
             .checkSupport { support ->
                 val installed = support.installedOnDeviceLanguages
-                statusText.text =
+                val text =
                     if (installed.isNullOrEmpty()) {
                         getString(R.string.status_starting)
                     } else {
                         "On-device STT: ${installed.joinToString()}"
                     }
+                runOnUiThread { statusText.text = text }
             }
     }
 }

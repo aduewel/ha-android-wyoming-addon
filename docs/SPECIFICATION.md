@@ -78,6 +78,8 @@ generations without code changes.
 * `minSdk = 33` (Android 13), `targetSdk = 36` (Android 16)
 * `android.permission.FOREGROUND_SERVICE`
 * `android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE`
+* `android.permission.CHANGE_NETWORK_STATE` (required companion permission for
+  the `connectedDevice` foreground service type on Android 14+)
 * `android.permission.INTERNET` (for local loopback sockets and optional model downloads)
 * Service declaration: `android:foregroundServiceType="connectedDevice"` (avoids
   the strict Android 14+ background restrictions for `microphone`, because
