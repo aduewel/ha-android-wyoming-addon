@@ -68,6 +68,7 @@ Related issue: [#26](https://github.com/aduewel/ha-android-wyoming-addon/issues/
    - **31 languages incl. German & English, 10 speakers, 44.1 kHz, zero `espeak-ng` (non-GPL).**
    - **`~3x` faster than real-time on CPU (`RTF ~0.29–0.35`):** `~1.55–1.71 s` for a ~5 s sentence, `~12.8 s` for 44.4 s German *Nordwind* (`~402 MB` PSS, `863 ms` init).
    - `numThreads = 2` matches `4` threads on wall time (`1592–1688 ms` vs `1572–1843 ms`) while cutting CPU time in half (`~3.2–3.4 s` vs `~6.2–6.7 s`).
+   - **Pixel 8 Pro (`zuma`, Tensor G3) comparison (`numThreads = 2`):** still `~2.3–2.5x` faster than real-time (`RTF ~0.39–0.47`, `~421 MB` PSS, `1.2 s` init): DE short `2.27 s` (`RTF 0.445`), DE *Nordwind* `17.46 s` (`RTF 0.393`), EN short `2.11 s` (`RTF 0.446`), EN *North Wind* `15.19 s` (`RTF 0.392`).
 
 ---
 
