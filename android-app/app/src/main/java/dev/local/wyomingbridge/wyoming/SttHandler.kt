@@ -470,6 +470,7 @@ class SttHandler(
             override fun onError(error: Int) {
                 listening = false
                 cancelFallbackStop()
+                if (finalResultSent) return
                 Log.w(TAG, "[${ts()}] Recognition error: $error")
                 val target = listeningSession ?: session
                 // If we already have a usable partial transcript, deliver it
