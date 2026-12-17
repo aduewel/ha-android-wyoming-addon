@@ -32,6 +32,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Run Python unit tests
+        run: python3 -m unittest discover -s android_wyoming/tests -v
+
+      - name: Run Android unit tests
+        working-directory: android-app
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build debug APK
         working-directory: android-app
         run: ./gradlew assembleDebug --no-daemon --stacktrace
