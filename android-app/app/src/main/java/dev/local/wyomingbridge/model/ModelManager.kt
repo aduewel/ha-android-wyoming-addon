@@ -58,30 +58,36 @@ class ModelManager(private val context: Context) {
                 )
             }
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        recognizer.triggerModelDownload(
-            intent,
-            executor,
-            object : ModelDownloadListener {
-                override fun onScheduled() {
-                    listener.onScheduled()
-                }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            recognizer.triggerModelDownload(
+                intent,
+                executor,
+                object : ModelDownloadListener {
+                    override fun onScheduled() {
+                        listener.onScheduled()
+                    }
 
-                override fun onProgress(progress: Int) {
-                    listener.onProgress(progress)
-                }
+                    override fun onProgress(progress: Int) {
+                        listener.onProgress(progress)
+                    }
 
-                override fun onSuccess() {
-                    listener.onComplete()
-                    recognizer.destroy()
-                }
+                    override fun onSuccess() {
+                        listener.onComplete()
+                        recognizer.destroy()
+                    }
 
-                override fun onError(errorCode: Int) {
-                    Log.w(TAG, "Model download failed: $errorCode")
-                    listener.onError(errorCode)
-                    recognizer.destroy()
-                }
-            },
-        )
+                    override fun onError(errorCode: Int) {
+                        Log.w(TAG, "Model download failed: $errorCode")
+                        listener.onError(errorCode)
+                        recognizer.destroy()
+                    }
+                },
+            )
+        } else {
+            recognizer.triggerModelDownload(intent)
+            listener.onScheduled()
+            recognizer.destroy()
+        }
     }
 
     interface OnModelDownloadListener {
