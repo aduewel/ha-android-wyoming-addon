@@ -1,8 +1,9 @@
 name: "Android Wyoming Voice Bridge"
 description: >-
-  Use an Android smartphone (e.g. Pixel 6-10) as a local STT & TTS
-  coprocessor over USB/ADB via the Wyoming protocol.
-version: "1.1.12"
+  Use one or more Android smartphones (e.g. Pixel 6-10) as a local STT & TTS
+  coprocessor over USB/ADB via the Wyoming protocol, with load-balanced
+  multi-device routing.
+version: "1.2.0"
 slug: "android_wyoming"
 url: "https://github.com/aduewel/ha-android-wyoming-addon"
 image: "ghcr.io/aduewel/android-wyoming"

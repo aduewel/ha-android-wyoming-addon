@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Status page for the Android Wyoming Voice Bridge add-on.
+"""Status page for the Android Wyoming Voice Bridge add-on (multi-device).
 
 Serves a small HTML page (and JSON/benchmark endpoints) that mirrors the status
-screen of the Android app: the detected phone, the on-device STT languages and
-the installed offline TTS voices. Everything is collected live from the phone:
+screen of the Android app for **every** USB-connected phone: per-device model,
+Android version, serial, busy/idle state and the on-device STT languages and
+offline TTS voices. Everything is collected live:
 
-- device info via ``adb shell getprop``
-- STT languages / TTS voices via a Wyoming ``describe`` against the local
-  endpoint forwards (127.0.0.1:10300 / :10200)
-- optional on-demand TTS/STT latency benchmark across all installed languages
-  with pre-filled GitHub compatibility report
+- device list from the Wyoming router's registry file
+  (``/tmp/wyoming_devices.json``, written by ``run.sh``)
+- busy/health state from the router's state mirror
+  (``/tmp/wyoming_router_state.json``)
+- device info via ``adb -s <serial> shell getprop``
+- STT languages / TTS voices via a Wyoming ``describe`` against each device's
+  internal forward ports
+- optional on-demand TTS/STT latency benchmark per device (or across all
+  connected devices) with a pre-filled GitHub compatibility report
 
 The page is cached for a few seconds so a browser polling it does not hammer
 adb. Designed to run behind Home Assistant Ingress; it is fully self-contained
@@ -31,6 +36,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 WYOMING_HOST = "127.0.0.1"
 STT_PORT = 10300
 TTS_PORT = 10200
+REGISTRY_PATH = "/tmp/wyoming_devices.json"
+ROUTER_STATE_PATH = "/tmp/wyoming_router_state.json"
 CACHE_TTL = 8  # seconds
 REPO_ISSUES_URL = "https://github.com/aduewel/ha-android-wyoming-addon/issues/new"
 
@@ -57,14 +64,34 @@ BENCHMARK_PHRASES = {
 }
 
 
-def _adb(*args):
+def _adb(serial, *args):
     try:
         out = subprocess.run(
-            ["adb", *args], capture_output=True, text=True, timeout=6
+            ["adb", "-s", serial, *args], capture_output=True, text=True, timeout=6
         )
         return out.stdout.strip()
     except Exception:
         return ""
+
+
+def _read_registry():
+    """Device list maintained by run.sh (serial, model, forward ports)."""
+    try:
+        with open(REGISTRY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("devices", []) or []
+    except Exception:
+        return []
+
+
+def _read_router_state():
+    """Per-device busy/health mirror written by wyoming-router.py."""
+    try:
+        with open(ROUTER_STATE_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("devices", {}) or {}
+    except Exception:
+        return {}
 
 
 def _wyoming_send(sock, etype, data=None, payload=b""):
@@ -101,24 +128,53 @@ def _describe(port):
         return None
 
 
-def collect_hardware_details():
+def _parse_stt_languages(info):
+    langs = set()
+    for asr in (info or {}).get("asr", []) or []:
+        for model in asr.get("models", []) or []:
+            langs.update(model.get("languages", []) or [])
+    return sorted(langs)
+
+
+def _parse_tts_voices(info):
+    voices = []
+    for tts in (info or {}).get("tts", []) or []:
+        for voice in tts.get("voices", []) or []:
+            if not voice.get("installed", True):
+                continue
+            langs = voice.get("languages") or []
+            lang = langs[0] if langs else (voice.get("lang") or "?")
+            voices.append(
+                {
+                    "id": voice.get("name", ""),
+                    # Prefer the human-readable description over the
+                    # internal voice name.
+                    "name": voice.get("description") or voice.get("name", "?"),
+                    "lang": lang,
+                    "quality": voice.get("quality", 0),
+                }
+            )
+    return voices
+
+
+def collect_hardware_details(serial):
     """Gather SoC, RAM, app memory, and Google TTS package version via adb."""
-    soc = _adb("shell", "getprop", "ro.board.platform") or _adb(
-        "shell", "getprop", "ro.hardware"
+    soc = _adb(serial, "shell", "getprop", "ro.board.platform") or _adb(
+        serial, "shell", "getprop", "ro.hardware"
     )
-    meminfo = _adb("shell", "cat", "/proc/meminfo")
+    meminfo = _adb(serial, "shell", "cat", "/proc/meminfo")
     ram_gb = None
     m = re.search(r"MemTotal:\s+(\d+)\s+kB", meminfo)
     if m:
         ram_gb = round(int(m.group(1)) / (1024 * 1024), 1)
 
-    app_mem = _adb("shell", "dumpsys", "meminfo", "dev.local.wyomingbridge")
+    app_mem = _adb(serial, "shell", "dumpsys", "meminfo", "dev.local.wyomingbridge")
     app_ram_mb = None
     m2 = re.search(r"TOTAL PSS:\s+(\d+)", app_mem)
     if m2:
         app_ram_mb = round(int(m2.group(1)) / 1024, 1)
 
-    tts_pkg = _adb("shell", "dumpsys", "package", "com.google.android.tts")
+    tts_pkg = _adb(serial, "shell", "dumpsys", "package", "com.google.android.tts")
     tts_version = None
     m3 = re.search(r"versionName=([^\s]+)", tts_pkg)
     if m3:
@@ -168,7 +224,7 @@ def _pick_voice_for_lang(tts_voices, lang):
     return matches[0]["id"]
 
 
-def _benchmark_one(lang, phrase, voice_id=None):
+def _benchmark_one(lang, phrase, voice_id=None, stt_port=STT_PORT, tts_port=TTS_PORT):
     res = {
         "language": lang,
         "voice": voice_id or "default",
@@ -185,7 +241,7 @@ def _benchmark_one(lang, phrase, voice_id=None):
     pcm = bytearray()
     try:
         t0 = time.monotonic()
-        with socket.create_connection((WYOMING_HOST, TTS_PORT), timeout=15) as s:
+        with socket.create_connection((WYOMING_HOST, tts_port), timeout=15) as s:
             s.settimeout(15)
             f = s.makefile("rb")
             synth_data = {"text": phrase}
@@ -229,7 +285,7 @@ def _benchmark_one(lang, phrase, voice_id=None):
                 + pcm_16k
                 + (b"\x00" * (16000 * 2))
             )
-            with socket.create_connection((WYOMING_HOST, STT_PORT), timeout=20) as s:
+            with socket.create_connection((WYOMING_HOST, stt_port), timeout=20) as s:
                 s.settimeout(20)
                 f = s.makefile("rb")
                 _wyoming_send(s, "transcribe", {"language": lang})
@@ -263,13 +319,12 @@ def _benchmark_one(lang, phrase, voice_id=None):
     return res
 
 
-def format_compatibility_report(status, hw, results):
-    """Build a Markdown table row and pre-filled GitHub issue URL."""
-    dev = status.get("device", {})
+def format_compatibility_report(device, hw, results):
+    """Build a Markdown table row and pre-filled GitHub issue URL for one device."""
     model = " ".join(
-        p for p in (dev.get("manufacturer", ""), dev.get("model", "")) if p
+        p for p in (device.get("manufacturer", ""), device.get("model", "")) if p
     ).strip() or "Unknown device"
-    android = dev.get("android", "?")
+    android = device.get("android", "?")
     soc_ram = hw.get("soc", "?")
     if hw.get("ram_gb") is not None:
         soc_ram = f"{soc_ram} / {hw['ram_gb']} GB"
@@ -338,15 +393,16 @@ def format_compatibility_report(status, hw, results):
         f"{REPO_ISSUES_URL}?title={urllib.parse.quote(title)}"
         f"&body={urllib.parse.quote(body)}"
     )
-    return {"markdown_row": md_row, "github_issue_url": issue_url}
+    return {"markdown_row": md_row, "github_issue_url": issue_url, "body": body}
 
 
-def run_benchmark():
-    """Run live TTS + STT loopback benchmark across all installed STT languages."""
-    status = collect()
-    hw = collect_hardware_details()
-    langs = status.get("stt_languages") or ["en-US"]
-    tts_voices = status.get("tts_voices") or []
+def _benchmark_device(device):
+    """Run the loopback benchmark against one device's own forward ports."""
+    stt_port = device.get("stt_port") or STT_PORT
+    tts_port = device.get("tts_port") or TTS_PORT
+    hw = collect_hardware_details(device.get("serial", ""))
+    langs = device.get("stt_languages") or ["en-US"]
+    tts_voices = device.get("tts_voices") or []
 
     results = []
     for lang in langs:
@@ -354,68 +410,119 @@ def run_benchmark():
             lang, "Hello, this is a test of the speech output."
         )
         voice_id = _pick_voice_for_lang(tts_voices, lang)
-        res = _benchmark_one(lang, phrase, voice_id)
+        res = _benchmark_one(lang, phrase, voice_id, stt_port, tts_port)
         stt_err = res.get("stt_error", "")
         if "not installed" in stt_err or "error 12" in stt_err or "error 13" in stt_err:
             continue
         results.append(res)
 
-    report = format_compatibility_report(status, hw, results)
+    report = format_compatibility_report(device, hw, results)
     return {
-        "device": status.get("device", {}),
+        "device": device,
         "hardware": hw,
         "results": results,
         **report,
     }
 
 
+def run_benchmark(serial=None):
+    """Benchmark one device (serial) or every connected device sequentially."""
+    devices = _read_registry()
+    if serial:
+        devices = [d for d in devices if d.get("serial") == serial]
+    reports = []
+    for device in devices:
+        # Refresh capabilities so the benchmark uses current languages/voices.
+        stt_info = _describe(device.get("stt_port") or STT_PORT)
+        tts_info = _describe(device.get("tts_port") or TTS_PORT)
+        enriched = dict(device)
+        enriched["stt_languages"] = _parse_stt_languages(stt_info)
+        enriched["tts_voices"] = _parse_tts_voices(tts_info)
+        reports.append(_benchmark_device(enriched))
+
+    if not reports:
+        return {"devices": [], "markdown_row": "", "github_issue_url": ""}
+    if len(reports) == 1:
+        return {"devices": reports, **reports[0]}
+    # Multi-device: merge the per-device rows into one report.
+    rows = "\n".join(r["markdown_row"] for r in reports)
+    body = "\n".join(r["body"] for r in reports)
+    title = f"Compatibility report: {len(reports)} devices"
+    issue_url = (
+        f"{REPO_ISSUES_URL}?title={urllib.parse.quote(title)}"
+        f"&body={urllib.parse.quote(body)}"
+    )
+    return {
+        "devices": reports,
+        "markdown_row": rows,
+        "github_issue_url": issue_url,
+    }
+
+
 def collect():
-    """Gather device + language/voice status. Never raises."""
+    """Gather per-device + aggregated status. Never raises."""
     status = {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "device_connected": False,
-        "device": {},
+        "devices": [],
         "stt_up": False,
         "tts_up": False,
         "stt_languages": [],
         "tts_voices": [],
     }
 
-    serial = _adb("get-state")
-    if serial == "device":
-        status["device_connected"] = True
+    router_state = _read_router_state()
+
+    all_langs = set()
+    all_voices = []
+    for entry in _read_registry():
+        serial = entry.get("serial", "")
+        if not serial:
+            continue
+        dev_status = {
+            "serial": serial,
+            "model": entry.get("model", "?"),
+            "stt_port": entry.get("stt_port"),
+            "tts_port": entry.get("tts_port"),
+            "device_connected": True,
+            "stt_up": False,
+            "tts_up": False,
+            "stt_languages": [],
+            "tts_voices": [],
+        }
+        state = router_state.get(serial, {})
+        dev_status["stt_busy"] = state.get("stt_busy", 0)
+        dev_status["tts_busy"] = state.get("tts_busy", 0)
+
         for key, prop in DEVICE_PROPS.items():
-            status["device"][key] = _adb("shell", "getprop", prop)
-        status["device"]["serial"] = _adb("get-serialno")
+            dev_status[key] = _adb(serial, "shell", "getprop", prop)
 
-    stt_info = _describe(STT_PORT)
-    if stt_info:
+        stt_info = _describe(entry.get("stt_port") or STT_PORT)
+        if stt_info:
+            dev_status["stt_up"] = True
+            dev_status["stt_languages"] = _parse_stt_languages(stt_info)
+            all_langs.update(dev_status["stt_languages"])
+
+        tts_info = _describe(entry.get("tts_port") or TTS_PORT)
+        if tts_info:
+            dev_status["tts_up"] = True
+            dev_status["tts_voices"] = _parse_tts_voices(tts_info)
+            all_voices.extend(dev_status["tts_voices"])
+
+        status["devices"].append(dev_status)
+
+    # Aggregated endpoint health via the router's public ports.
+    if _describe(STT_PORT):
         status["stt_up"] = True
-        for asr in stt_info.get("asr", []) or []:
-            for model in asr.get("models", []) or []:
-                status["stt_languages"].extend(model.get("languages", []) or [])
-
-    tts_info = _describe(TTS_PORT)
-    if tts_info:
+    if _describe(TTS_PORT):
         status["tts_up"] = True
-        for tts in tts_info.get("tts", []) or []:
-            for voice in tts.get("voices", []) or []:
-                if not voice.get("installed", True):
-                    continue
-                langs = voice.get("languages") or []
-                lang = langs[0] if langs else (voice.get("lang") or "?")
-                status["tts_voices"].append(
-                    {
-                        "id": voice.get("name", ""),
-                        # Prefer the human-readable description over the
-                        # internal voice name.
-                        "name": voice.get("description") or voice.get("name", "?"),
-                        "lang": lang,
-                        "quality": voice.get("quality", 0),
-                    }
-                )
 
-    status["stt_languages"] = sorted(set(status["stt_languages"]))
+    status["stt_languages"] = sorted(all_langs)
+    # Deduplicate aggregated voices by id.
+    seen = set()
+    for v in all_voices:
+        if v["id"] and v["id"] not in seen:
+            seen.add(v["id"])
+            status["tts_voices"].append(v)
     return status
 
 
@@ -436,33 +543,37 @@ def _chip(text, color):
     )
 
 
-def render_html(status):
-    dev = status.get("device", {})
-    connected = status.get("device_connected")
-    if connected:
-        device_line = " · ".join(
-            html.escape(str(dev.get(k, "?")))
-            for k in ("manufacturer", "model")
-            if dev.get(k)
-        ) or "Android device"
-        extra = f' (Android {html.escape(str(dev.get("android", "?")))})'
-    else:
-        device_line = "No device connected"
-        extra = ""
+def _device_card(dev):
+    """Render one device card (model, serial, busy/idle, languages, voices)."""
+    model = " ".join(
+        p for p in (dev.get("manufacturer", ""), dev.get("model", "")) if p
+    ).strip() or dev.get("model") or "Android device"
+    serial = html.escape(str(dev.get("serial", "?")))
+    android = dev.get("android", "?")
+    stt_busy = dev.get("stt_busy", 0)
+    tts_busy = dev.get("tts_busy", 0)
+    busy = stt_busy > 0 or tts_busy > 0
+    state_chip = _chip(
+        "busy" if busy else "idle",
+        "#e65100" if busy else "#2E7D32",
+    )
+    up_chip = (
+        _chip("STT up", "#1b5e20")
+        if dev.get("stt_up")
+        else _chip("STT down", "#b71c1c")
+    ) + (
+        _chip("TTS up", "#0d47a1") if dev.get("tts_up") else _chip("TTS down", "#b71c1c")
+    )
+    busy_detail = ""
+    if busy:
+        busy_detail = f'<div class="muted" style="margin-top:6px">Active sessions: STT {stt_busy} · TTS {tts_busy}</div>'
 
-    dot = "#2E7D32" if (status["stt_up"] or status["tts_up"]) else "#9E9E9E"
-    svc = [
-        f'STT :{STT_PORT} <b>{"up" if status["stt_up"] else "down"}</b>',
-        f'TTS :{TTS_PORT} <b>{"up" if status["tts_up"] else "down"}</b>',
-    ]
-
-    stt_chips = "".join(_chip(lang, "#1b5e20") for lang in status["stt_languages"])
+    stt_chips = "".join(_chip(lang, "#1b5e20") for lang in dev.get("stt_languages", []))
     if not stt_chips:
         stt_chips = '<span class="muted">none installed</span>'
 
-    # Group TTS voices per language.
     by_lang = {}
-    for v in status["tts_voices"]:
+    for v in dev.get("tts_voices", []):
         by_lang.setdefault(v["lang"], []).append(v)
     tts_blocks = []
     for lang in sorted(by_lang):
@@ -473,6 +584,41 @@ def render_html(status):
             f'<div class="names">{names}</div></div>'
         )
     tts_html = "".join(tts_blocks) or '<span class="muted">none installed</span>'
+
+    return f"""
+  <div class="card">
+    <h2>Device {state_chip}</h2>
+    <div><b>{html.escape(model)}</b> <span class="muted">(Android {html.escape(str(android))})</span></div>
+    <div class="muted" style="margin-top:4px">Serial {serial} · STT :{dev.get("stt_port")} · TTS :{dev.get("tts_port")}</div>
+    <div class="svc" style="margin-top:8px">{up_chip}</div>
+    {busy_detail}
+    <div style="margin-top:10px"><b class="muted" style="font-size:12px">STT LANGUAGES</b><div style="margin-top:4px">{stt_chips}</div></div>
+    <div style="margin-top:10px"><b class="muted" style="font-size:12px">TTS VOICES</b>{tts_html}</div>
+    <div style="margin-top:12px">
+      <button class="btn sec" onclick="runBenchmark('{serial}')">Benchmark this device</button>
+    </div>
+  </div>"""
+
+
+def render_html(status):
+    devices = status.get("devices", [])
+    if devices:
+        device_line = f"{len(devices)} Android device(s) connected"
+    else:
+        device_line = "No device connected"
+
+    dot = "#2E7D32" if (status["stt_up"] or status["tts_up"]) else "#9E9E9E"
+    svc = [
+        f'STT :{STT_PORT} <b>{"up" if status["stt_up"] else "down"}</b>',
+        f'TTS :{TTS_PORT} <b>{"up" if status["tts_up"] else "down"}</b>',
+    ]
+
+    device_cards = "".join(_device_card(d) for d in devices)
+    if not device_cards:
+        device_cards = (
+            '<div class="card"><h2>Device</h2>'
+            '<div class="muted">No device connected</div></div>'
+        )
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -501,20 +647,21 @@ def render_html(status):
   .btn.sec {{ background:#2d333b; color:#e8eaed; }}
   .btn:disabled {{ opacity:.5; cursor:wait; }}
   pre {{ background:#111418; padding:10px; border-radius:8px; overflow-x:auto;
-         font-size:12px; color:#cfd3d8; }}
+          font-size:12px; color:#cfd3d8; }}
   .foot {{ color:#9aa0a6; font-size:12px; margin-top:18px; }}
 </style>
 </head>
 <body>
   <h1><span class="dot"></span> Android Wyoming Voice Bridge</h1>
   <div class="card">
-    <h2>Device</h2>
-    <div>{device_line}{extra}</div>
+    <h2>Overview</h2>
+    <div>{device_line}</div>
     <div class="svc muted" style="margin-top:8px">{' &nbsp; '.join(svc)}</div>
   </div>
+  {device_cards}
   <div class="card">
     <h2>Compatibility &amp; Performance Benchmark</h2>
-    <button id="bench-btn" class="btn" onclick="runBenchmark()">Run Benchmark</button>
+    <button id="bench-btn" class="btn" onclick="runBenchmark(null)">Run Benchmark (all devices)</button>
     <span id="bench-status" class="muted"></span>
     <div id="bench-out" style="display:none; margin-top:12px;">
       <div id="bench-summary" style="font-size:13px; line-height:1.6;"></div>
@@ -523,36 +670,37 @@ def render_html(status):
       <a id="gh-link" class="btn" target="_blank" rel="noopener">Submit to GitHub</a>
     </div>
   </div>
-  <div class="card">
-    <h2>Speech-to-text languages (on device)</h2>
-    <div>{stt_chips}</div>
-  </div>
-  <div class="card">
-    <h2>Text-to-speech voices (offline)</h2>
-    {tts_html}
-  </div>
   <div class="foot">Updated {html.escape(status.get("updated", ""))} ·
     auto-refreshes every 5 s (paused during benchmark)</div>
   <script>
     let reloadTimer = setTimeout(() => location.reload(), 5000);
-    async function runBenchmark() {{
+    async function runBenchmark(serial) {{
       clearTimeout(reloadTimer);
       const btn = document.getElementById('bench-btn');
       const st = document.getElementById('bench-status');
       const out = document.getElementById('bench-out');
       btn.disabled = true;
-      st.textContent = 'Running TTS + STT benchmark for all installed languages...';
+      st.textContent = serial
+        ? 'Running TTS + STT benchmark for ' + serial + '...'
+        : 'Running TTS + STT benchmark for all devices...';
       try {{
-        const resp = await fetch('benchmark', {{ method: 'POST' }});
+        const url = serial ? 'benchmark?serial=' + encodeURIComponent(serial) : 'benchmark';
+        const resp = await fetch(url, {{ method: 'POST' }});
         const data = await resp.json();
-        const hw = data.hardware;
-        const lines = data.results.map(r =>
-          '<div><b>' + r.language + '</b> (' + r.voice + '): ' +
-          'TTS ' + (r.tts_ok ? r.tts_total_ms + ' ms (TTFB ' + r.tts_ttfb_ms + ' ms, ' + r.tts_dups + ' dups)' : 'Failed: ' + r.tts_error) +
-          ' · STT ' + (r.stt_ok ? r.stt_ms + ' ms ("' + r.stt_transcript + '")' : 'Failed: ' + r.stt_error) + '</div>'
-        ).join('');
-        document.getElementById('bench-summary').innerHTML =
-          '<div><b>SoC / RAM:</b> ' + hw.soc + (hw.ram_gb ? ' / ' + hw.ram_gb + ' GB' : '') + ' · <b>App RAM:</b> ' + (hw.app_ram_mb || '?') + ' MB</div>' + lines;
+        const lines = [];
+        for (const rep of (data.devices || [])) {{
+          const dev = rep.device || {{}};
+          const hw = rep.hardware || {{}};
+          lines.push('<div style="margin-top:8px"><b>' + (dev.model || dev.serial || 'Device') +
+            '</b> <span class="muted">(' + (dev.serial || '') + ')</span> · SoC/RAM: ' + hw.soc +
+            (hw.ram_gb ? ' / ' + hw.ram_gb + ' GB' : '') + ' · App RAM: ' + (hw.app_ram_mb || '?') + ' MB</div>');
+          for (const r of (rep.results || [])) {{
+            lines.push('<div>&nbsp;&nbsp;<b>' + r.language + '</b> (' + r.voice + '): ' +
+              'TTS ' + (r.tts_ok ? r.tts_total_ms + ' ms (TTFB ' + r.tts_ttfb_ms + ' ms, ' + r.tts_dups + ' dups)' : 'Failed: ' + r.tts_error) +
+              ' · STT ' + (r.stt_ok ? r.stt_ms + ' ms ("' + r.stt_transcript + '")' : 'Failed: ' + r.stt_error) + '</div>');
+          }}
+        }}
+        document.getElementById('bench-summary').innerHTML = lines.join('');
         document.getElementById('bench-md').textContent = data.markdown_row;
         document.getElementById('gh-link').href = data.github_issue_url;
         out.style.display = 'block';
@@ -587,15 +735,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/status.json"):
             self._send(json.dumps(get_status()), "application/json")
         elif self.path.startswith("/benchmark"):
-            self._send(json.dumps(run_benchmark()), "application/json")
+            self._send(json.dumps(run_benchmark(self._serial_param())), "application/json")
         else:
             self._send(render_html(get_status()), "text/html; charset=utf-8")
 
     def do_POST(self):
         if self.path.startswith("/benchmark"):
-            self._send(json.dumps(run_benchmark()), "application/json")
+            self._send(json.dumps(run_benchmark(self._serial_param())), "application/json")
         else:
             self.send_error(404)
+
+    def _serial_param(self):
+        query = urllib.parse.urlparse(self.path).query
+        return urllib.parse.parse_qs(query).get("serial", [None])[0]
 
     def log_message(self, fmt, *args):  # keep the add-on log clean
         pass

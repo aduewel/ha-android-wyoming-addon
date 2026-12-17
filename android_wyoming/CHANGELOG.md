@@ -1,3 +1,12 @@
+## 1.2.0
+
+- **Multi-Android-device support (issue #25):** connect several phones at the same time.
+  - `run.sh` enumerates all `device`-state serials, scopes every `adb` call with `-s <serial>`, assigns stable per-device forward ports (STT `25300+idx`, TTS `25200+idx`, persisted in `/data/wyoming_ports.json`) and maintains a live device registry (`/tmp/wyoming_devices.json`). USB hot-plug is handled per device without disrupting the other active phones.
+  - New `wyoming-router.py` replaces the socat proxies: it serves the aggregated STT (`:10300`) / TTS (`:10200`) endpoints, aggregates `describe` responses (deduplicated language/voice union across phones), routes `transcribe`/`synthesize` to an idle, capability-matched phone, queues briefly when all matching phones are busy and fails over when a backend is unreachable. Per-device busy/health state is mirrored to `/tmp/wyoming_router_state.json`.
+  - Ingress status page shows one card per phone (model, Android version, serial, busy/idle, per-device languages/voices); the Compatibility & Performance Benchmark runs per device or across all connected devices.
+  - Android app: no changes required.
+- Use a **powered USB hub** for multi-phone setups (see README/DOCS).
+
 ## 1.1.12
 
 - Skip unsupported STT languages (`Recognition error 12` / `ERROR_LANGUAGE_NOT_SUPPORTED`, e.g. `pt-PT`) in the multi-language benchmark alongside uninstalled packs (`error 13`).
