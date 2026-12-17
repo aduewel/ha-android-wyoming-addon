@@ -1,3 +1,7 @@
+## 1.1.9
+
+- Fix STT benchmark in `status-server.py`: add 250 ms leading / 1000 ms trailing silence and stream at 1x real-time (`64 ms` per 2048-byte chunk) so Soda's VAD locks onto the speech reliably.
+
 ## 1.1.8
 
 - Fix STT benchmark in `status-server.py`: pace `audio-chunk` streaming (`30 ms` per 2048-byte chunk after a `50 ms` `audio-start` settle) instead of bursting all audio in `<1 ms`, preventing `Recognition error 5`.
