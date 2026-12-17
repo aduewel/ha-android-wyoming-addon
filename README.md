@@ -67,6 +67,24 @@ Home Assistant (HAOS / Supervisor)
 | --- | --- | --- | --- |
 | `default_language` | string | `de-DE` | Preferred STT/TTS language |
 | `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone automatically |
+| `expose_adb_port` | bool | `false` | Also expose the ADB server on port 5037 (see below) |
+
+### Airplane mode and ADB access
+
+The phone can run in airplane mode attached to the HA machine: the Wyoming
+endpoints work over USB/ADB regardless. If you still need ADB access to the
+phone from a development host (e.g. for logcat or app debugging), enable
+`expose_adb_port`. The add-on then proxies the container's ADB server to
+port 5037, and you can reach the phone with:
+
+```bash
+adb -H <ha-host> -P 5037 devices
+```
+
+Note that the add-on's ADB server owns the USB connection in this setup —
+a local ADB server on the development host cannot see the phone at the same
+time. The exposed server has no authentication of its own beyond the Android
+USB authorization dialog, so only enable it on trusted networks.
 
 ## Building from source
 

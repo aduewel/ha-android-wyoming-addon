@@ -8,6 +8,7 @@
 # - Installs/updates the bridge APK (optional)
 # - Whitelists the app from Doze battery optimization
 # - Sets up adb port forwardings (STT 10300, TTS 10200)
+# - Optionally exposes the adb server (5037) for remote debugging
 # - Starts the bridge foreground service on the phone
 # - Sends Wyoming discovery to Home Assistant (one message per endpoint)
 # - Re-establishes everything automatically on USB reconnects
@@ -138,8 +139,34 @@ start_proxies() {
 }
 
 proxies_alive() {
-    [[ -n "${stt_proxy_pid}" ]] && kill -0 "${stt_proxy_pid}" 2>/dev/null \
-        && [[ -n "${tts_proxy_pid}" ]] && kill -0 "${tts_proxy_pid}" 2>/dev/null
+    [[ -n "${stt_proxy_pid}" ]] && kill -0 "${stt_proxy_pid}" 2>/dev/null || return 1
+    [[ -n "${tts_proxy_pid}" ]] && kill -0 "${tts_proxy_pid}" 2>/dev/null || return 1
+    return 0
+}
+
+# ------------------------------------------------------------------------------
+# Start the adb server. With expose_adb_port the server must listen on all
+# interfaces (adb -a) so a development host can reach the phone with
+# `adb -H <ha-host> -P 5037` even when the phone runs in airplane mode at the
+# HA machine. A socat proxy is not an option here: the adb server already
+# holds 127.0.0.1:5037, so 0.0.0.0:5037 cannot be bound next to it.
+# ------------------------------------------------------------------------------
+start_adb_server() {
+    if bashio::config.true 'expose_adb_port'; then
+        adb -a start-server || bashio::log.error "Could not start adb server (all interfaces)"
+    else
+        adb start-server || bashio::log.error "Could not start adb server"
+    fi
+}
+
+# True when the adb server is reachable on the external interface, i.e. it
+# was started with -a. Used to recover after an adb server restart dropped
+# the all-interfaces binding.
+adb_server_external() {
+    local ip
+    ip="$(hostname -i 2>/dev/null | awk '{print $1}')"
+    [[ -z "${ip}" ]] && return 1
+    (exec 3<>/dev/tcp/"${ip}"/5037) 2>/dev/null
 }
 
 # ------------------------------------------------------------------------------
@@ -184,7 +211,7 @@ send_discovery() {
 # ------------------------------------------------------------------------------
 # Main loop
 # ------------------------------------------------------------------------------
-adb start-server || bashio::log.error "Could not start adb server"
+start_adb_server
 wait_for_device
 install_apk || true
 provision_device
@@ -219,5 +246,13 @@ while true; do
     if ! proxies_alive; then
         bashio::log.info "Endpoint proxies missing - restarting"
         start_proxies
+    fi
+
+    # adb server lost its all-interfaces binding (e.g. restarted by an
+    # adb command without -a)? Restore it when exposure is enabled.
+    if bashio::config.true 'expose_adb_port' && ! adb_server_external; then
+        bashio::log.info "ADB server not listening on all interfaces - restarting with -a"
+        adb kill-server >/dev/null 2>&1
+        start_adb_server
     fi
 done

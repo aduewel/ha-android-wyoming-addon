@@ -19,12 +19,16 @@ discovery:
 ports:
   "10300/tcp": 10300
   "10200/tcp": 10200
+  "5037/tcp": 5037
 ports_description:
   "10300/tcp": "Wyoming speech-to-text (STT) endpoint"
   "10200/tcp": "Wyoming text-to-speech (TTS) endpoint"
+  "5037/tcp": "ADB server (only listening when expose_adb_port is enabled)"
 options:
   default_language: "de-DE"
   auto_install_apk: true
+  expose_adb_port: false
 schema:
   default_language: "str"
   auto_install_apk: bool
+  expose_adb_port: bool

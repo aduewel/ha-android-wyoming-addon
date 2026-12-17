@@ -32,8 +32,19 @@ the git history; this list only holds what is still missing.
       describe answers on both endpoints, healthcheck green.
 - [x] Multi-arch GHCR build: `ghcr.io/aduewel/android-wyoming:dev` carries
       an amd64+arm64 manifest (HA builder matrix in CI).
-- [ ] Live end-to-end test of the HA Assist pipeline (STT → intent → TTS)
-      against the add-on, including the Wyoming discovery.
+- [x] Live end-to-end test against HA 2026.12.2: both Wyoming config
+      entries load (`stt.android_wyoming_voice_bridge_stt`,
+      `tts.android_wyoming_voice_bridge_tts`), `tts.speak` synthesizes
+      through the phone (WAV played on a voice satellite), and STT
+      transcribes edge-tts speech and real dialogue (Marshals S02E02)
+      correctly. Fixed along the way: `satellite` must be an object not a
+      list, voices need `attribution`, each endpoint advertises only its
+      own program, and empty final `onResults` fall back to the last
+      partial.
+- [x] Optional ADB exposure (`expose_adb_port`, default off): the adb
+      server runs with `-a` so a dev host can reach the phone with
+      `adb -H <ha-host> -P 5037` while the phone runs in airplane mode at
+      the HA machine. Verified: remote `adb devices` + `shell getprop`.
 - [ ] Note: `adb forward` binds to loopback only, so the add-on exposes the
       endpoints through socat proxies on 0.0.0.0 (internal forward ports
       25300/25200). Keep this in mind when changing the port layout.
