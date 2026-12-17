@@ -12,10 +12,14 @@ low-power, fully local **speech coprocessor (STT & TTS)** for Home Assistant
 via the [Wyoming protocol](https://github.com/OHF-Voice/wyoming) — connected
 over USB.
 
-**Why?** It offloads speech recognition and synthesis from resource-constrained
-Home Assistant hosts (Raspberry Pi, mini PCs) onto dedicated mobile hardware,
-keeping CPU, RAM, and GPU resources free for Home Assistant and other local
-services.
+**Why?** Give that drawer-bound smartphone a second life as a whisper-quiet,
+zero-subscription AI voice engine! Instead of bogging down your Raspberry Pi or
+keeping a power-hungry GPU server humming 24/7, you offload STT & TTS to
+purpose-built mobile silicon—freeing CPU, RAM, and VRAM for Home Assistant and
+your other local services. Best of all, a phone idling in airplane mode with the
+screen off draws just **~1–2 W** (**~9–18 kWh/year**), delivering fast,
+always-on local voice for roughly **$1.50–$3** (or **€3–€6**) **a year** in
+electricity—a fraction of the $20–$70+ / €40–€150+ a dedicated server burns.
 
 [![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Faduewel%2Fha-android-wyoming-addon)
 
