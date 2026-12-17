@@ -1,3 +1,10 @@
+## 1.3.4
+
+- Watchdog (`run.sh`): restart `BridgeService` automatically when `pidof dev.local.wyomingbridge` is empty, run `expose_adb_port` check before `sync_devices`, and silence bare `adb forward` port output (#51, #52).
+- `wyoming-router.py`: prefix log lines with `[HH:MM:SS]` (#52).
+- `SttHandler.kt`: guard late `onError()` after `finalResultSent = true` and destroy/recreate `SpeechRecognizer` after `ERROR_SERVER_DISCONNECTED` (11) or `ERROR_CLIENT` (5) (#53, #54).
+- Add on-device STT/TTS evaluation findings and Public Domain audio samples under `docs/findings/` (#53, #55–#59).
+
 ## 1.3.3
 
 - Add in-app STT/TTS performance & resource statistics (`BridgeStats`, UI card with PSS/heap/CPU) (#47).
