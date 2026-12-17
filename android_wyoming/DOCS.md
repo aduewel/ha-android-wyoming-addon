@@ -26,6 +26,21 @@ for Home Assistant via the Wyoming protocol, connected over USB.
 4. Recommended: disable *"Reset USB debugging authorization"* in developer
    options and set the screen lock to *None*.
 
+## Status page
+
+The add-on exposes a live **status page** through Home Assistant Ingress
+(open the add-on and use the *Voice Bridge Status* panel). It mirrors the
+status screen of the Android app and shows:
+
+- the **detected Android device** (manufacturer, model, Android version),
+- whether the **STT and TTS endpoints** are up,
+- the **on-device speech-to-text languages** installed on the phone,
+- the **offline text-to-speech voices** grouped per language.
+
+The page refreshes every few seconds and works even while no phone is
+connected (it then shows "No device connected"), so you can use it to check
+the USB connection and provisioning state.
+
 ## Setup
 
 1. Connect the phone via USB to the Home Assistant host.
@@ -45,6 +60,7 @@ for Home Assistant via the Wyoming protocol, connected over USB.
 | --- | --- | --- | --- |
 | `default_language` | string | `de-DE` | Preferred STT/TTS language passed to the app |
 | `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone |
+| `expose_adb_port` | bool | `false` | Also expose the ADB server on port 5037 |
 
 ## Notes
 

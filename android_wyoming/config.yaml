@@ -2,7 +2,7 @@ name: "Android Wyoming Voice Bridge"
 description: >-
   Use an Android smartphone (e.g. Pixel 6-10) as a local STT & TTS
   coprocessor over USB/ADB via the Wyoming protocol.
-version: "1.0.1"
+version: "1.1.0"
 slug: "android_wyoming"
 url: "https://github.com/aduewel/ha-android-wyoming-addon"
 image: "ghcr.io/aduewel/android-wyoming"
@@ -16,6 +16,10 @@ usb: true
 udev: true
 discovery:
   - wyoming
+ingress: true
+ingress_port: 9000
+panel_icon: "mdi:robot"
+panel_title: "Voice Bridge Status"
 ports:
   "10300/tcp": 10300
   "10200/tcp": 10200

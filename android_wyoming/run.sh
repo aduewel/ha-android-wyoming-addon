@@ -25,6 +25,8 @@ readonly TTS_PORT=10200
 # public endpoints are socat proxies on 0.0.0.0 forwarding to these.
 readonly STT_FWD=25300
 readonly TTS_FWD=25200
+# Ingress status page (see config.yaml ingress_port).
+readonly STATUS_PORT=9000
 readonly CHECK_INTERVAL=5
 
 # ADB keys (adbkey/adbkey.pub) live in the persistent /data volume.
@@ -159,6 +161,24 @@ proxies_alive() {
 }
 
 # ------------------------------------------------------------------------------
+# Ingress status page: a tiny python server that mirrors the app's status screen
+# (detected device, STT languages, TTS voices). Started once and kept alive by
+# the watchdog loop below.
+# ------------------------------------------------------------------------------
+status_pid=""
+
+start_status_server() {
+    [[ -n "${status_pid}" ]] && kill "${status_pid}" 2>/dev/null
+    python3 /status-server.py "${STATUS_PORT}" &
+    status_pid=$!
+    bashio::log.info "Status page listening on 0.0.0.0:${STATUS_PORT} (Ingress)"
+}
+
+status_alive() {
+    [[ -n "${status_pid}" ]] && kill -0 "${status_pid}" 2>/dev/null
+}
+
+# ------------------------------------------------------------------------------
 # Start the adb server. With expose_adb_port the server must listen on all
 # interfaces (adb -a) so a development host can reach the phone with
 # `adb -H <ha-host> -P 5037` even when the phone runs in airplane mode at the
@@ -226,6 +246,7 @@ send_discovery() {
 # Main loop
 # ------------------------------------------------------------------------------
 start_adb_server
+start_status_server
 wait_for_device
 install_apk || true
 provision_device
@@ -260,6 +281,12 @@ while true; do
     if ! proxies_alive; then
         bashio::log.info "Endpoint proxies missing - restarting"
         start_proxies
+    fi
+
+    # Status page died?
+    if ! status_alive; then
+        bashio::log.info "Status page missing - restarting"
+        start_status_server
     fi
 
     # adb server lost its all-interfaces binding (e.g. restarted by an
