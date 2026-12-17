@@ -4,9 +4,17 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "android-app/**"
+      - "android_wyoming/**"
+      - ".github/workflows/codeql.yaml"
   pull_request:
     branches:
       - main
+    paths:
+      - "android-app/**"
+      - "android_wyoming/**"
+      - ".github/workflows/codeql.yaml"
   schedule:
     - cron: "30 4 * * 1"
 
@@ -38,17 +46,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Cache Gradle packages
-        if: matrix.language == 'java-kotlin'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android-app/**/*.gradle*', 'android-app/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
+          cache: gradle
+          cache-dependency-path: android-app/**/*.gradle*
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
