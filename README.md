@@ -9,8 +9,9 @@ via the [Wyoming protocol](https://github.com/OHF-Voice/wyoming) — connected
 over USB.
 
 **Why?** It offloads speech recognition and synthesis from resource-constrained
-Home Assistant hosts (Raspberry Pi, mini PCs) and keeps the GPU VRAM of a
-separate LLM server free for local language models.
+Home Assistant hosts (Raspberry Pi, mini PCs) onto dedicated mobile hardware,
+keeping CPU, RAM, and GPU resources free for Home Assistant and other local
+services.
 
 [![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Faduewel%2Fha-android-wyoming-addon)
 
