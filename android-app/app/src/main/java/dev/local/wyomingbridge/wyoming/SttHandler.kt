@@ -37,6 +37,7 @@ class SttHandler(
     @Volatile private var listeningSession: WyomingServer.Session? = null
 
     @Volatile private var listening = false
+    @Volatile private var audioStopAtNs = 0L
 
     @Volatile private var stopGeneration = 0
     private var fallbackStopTask: Runnable? = null
@@ -100,6 +101,7 @@ class SttHandler(
 
             "audio-start" -> {
                 listeningSession = session
+                audioStopAtNs = 0L
                 startListening()
             }
 
@@ -393,6 +395,7 @@ class SttHandler(
         }
         pipeIn = null
         listening = false
+        audioStopAtNs = System.nanoTime()
 
         // The on-device recognizer streams onPartialResults but frequently
         // never delivers the final onResults for EXTRA_AUDIO_SOURCE streams.
@@ -409,6 +412,8 @@ class SttHandler(
         if (!last.isNullOrEmpty()) {
             finalResultSent = true
             listeningSession = null
+            val ms = if (audioStopAtNs > 0L) (System.nanoTime() - audioStopAtNs) / 1_000_000 else 0L
+            BridgeStats.recordSttSuccess(ms)
             Log.i(TAG, "Finalising with last partial result: $last")
             target?.send(Event("transcript", JSONObject().put("text", last)))
         }
@@ -474,11 +479,14 @@ class SttHandler(
                 if (!finalResultSent && !last.isNullOrEmpty()) {
                     finalResultSent = true
                     listeningSession = null
+                    val ms = if (audioStopAtNs > 0L) (System.nanoTime() - audioStopAtNs) / 1_000_000 else 0L
+                    BridgeStats.recordSttSuccess(ms)
                     Log.i(TAG, "[${ts()}] Using last partial as final after error $error: $last")
                     target?.send(Event("transcript", JSONObject().put("text", last)))
                     return
                 }
                 listeningSession = null
+                BridgeStats.recordSttError()
                 val text =
                     if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
                         "Language '$language' is not installed on-device - install the offline language pack first"
@@ -505,6 +513,8 @@ class SttHandler(
                         // EXTRA_AUDIO_SOURCE streams even though partials were
                         // streamed — fall back to the last partial.
                         .ifEmpty { lastPartialText.orEmpty() }
+                val ms = if (audioStopAtNs > 0L) (System.nanoTime() - audioStopAtNs) / 1_000_000 else 0L
+                BridgeStats.recordSttSuccess(ms)
                 Log.i(TAG, "[${ts()}] onResults: $text")
                 target?.send(Event("transcript", JSONObject().put("text", text)))
             }
