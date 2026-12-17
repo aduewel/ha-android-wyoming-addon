@@ -85,25 +85,42 @@ class StatusServerTest(unittest.TestCase):
 
         status = {
             "device": {"manufacturer": "Google", "model": "Pixel 8 Pro", "android": "17"},
-            "stt_languages": ["de-DE"],
+            "stt_languages": ["de-DE", "en-US"],
             "tts_voices": [],
         }
         hw = {"soc": "gs301", "ram_gb": 12.0, "app_ram_mb": 42.5, "tts_version": "googletts-1.0"}
-        bench = {
-            "language": "de-DE",
-            "tts_ok": True,
-            "tts_ttfb_ms": 180,
-            "tts_total_ms": 320,
-            "tts_rate": 24000,
-            "tts_chunks": 12,
-            "tts_dups": 0,
-            "stt_ok": True,
-            "stt_ms": 210,
-            "stt_transcript": "Hallo",
-        }
-        rep = status_server.format_compatibility_report(status, hw, bench)
+        results = [
+            {
+                "language": "de-DE",
+                "voice": "de-de-x-deb-local",
+                "tts_ok": True,
+                "tts_ttfb_ms": 180,
+                "tts_total_ms": 320,
+                "tts_rate": 24000,
+                "tts_chunks": 12,
+                "tts_dups": 0,
+                "stt_ok": True,
+                "stt_ms": 210,
+                "stt_transcript": "Hallo",
+            },
+            {
+                "language": "en-US",
+                "voice": "en-us-x-tpf-local",
+                "tts_ok": True,
+                "tts_ttfb_ms": 160,
+                "tts_total_ms": 280,
+                "tts_rate": 24000,
+                "tts_chunks": 10,
+                "tts_dups": 0,
+                "stt_ok": True,
+                "stt_ms": 190,
+                "stt_transcript": "Hello",
+            },
+        ]
+        rep = status_server.format_compatibility_report(status, hw, results)
         self.assertIn("**Google Pixel 8 Pro**", rep["markdown_row"])
-        self.assertIn("24000 Hz, 320 ms, 0 dups", rep["markdown_row"])
+        self.assertIn("Working (de-DE 210 ms, en-US 190 ms)", rep["markdown_row"])
+        self.assertIn("Working (24000 Hz, avg 300 ms, 0 dups)", rep["markdown_row"])
         self.assertTrue(
             rep["github_issue_url"].startswith(
                 "https://github.com/aduewel/ha-android-wyoming-addon/issues/new?"
