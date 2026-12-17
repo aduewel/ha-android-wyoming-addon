@@ -273,9 +273,10 @@ sync_supertonic() {
         fi
         if ! adb -s "${serial}" shell "run-as ${PACKAGE} test -f files/supertonic/duration_predictor.int8.onnx" >/dev/null 2>&1; then
             bashio::log.info "Installing Supertonic 3 model on ${serial}"
-            adb -s "${serial}" push "${SUPERTONIC_ARCHIVE}" /data/local/tmp/supertonic.tar.bz2 >/dev/null \
-                && adb -s "${serial}" shell "run-as ${PACKAGE} sh -c 'mkdir -p files/supertonic && tar -xjf /data/local/tmp/supertonic.tar.bz2 -C files/supertonic --strip-components=1'" \
-                || bashio::log.error "Failed to extract Supertonic 3 model on ${serial}"
+            if ! { adb -s "${serial}" push "${SUPERTONIC_ARCHIVE}" /data/local/tmp/supertonic.tar.bz2 >/dev/null \
+                && adb -s "${serial}" shell "run-as ${PACKAGE} sh -c 'mkdir -p files/supertonic && tar -xjf /data/local/tmp/supertonic.tar.bz2 -C files/supertonic --strip-components=1'"; }; then
+                bashio::log.error "Failed to extract Supertonic 3 model on ${serial}"
+            fi
             adb -s "${serial}" shell rm -f /data/local/tmp/supertonic.tar.bz2 >/dev/null 2>&1 || true
         fi
     else
