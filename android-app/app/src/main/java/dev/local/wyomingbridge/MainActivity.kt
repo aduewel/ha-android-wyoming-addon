@@ -18,6 +18,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import dev.local.wyomingbridge.model.ModelManager
 import dev.local.wyomingbridge.wyoming.BridgeStats
+import dev.local.wyomingbridge.wyoming.SupertonicTtsEngine
 import dev.local.wyomingbridge.wyoming.VoiceNaming
 import java.util.Locale
 
@@ -271,12 +272,18 @@ class MainActivity : Activity() {
                 "installedLangs=${langs.joinToString()}",
         )
 
+        val supStatus =
+            if (SupertonicTtsEngine.isAvailable(this)) {
+                " · Supertonic 3 ready (10 voices)"
+            } else {
+                ""
+            }
         if (langs.isEmpty()) {
-            ttsSummaryText.setText(R.string.tts_no_voices)
+            ttsSummaryText.text = getString(R.string.tts_no_voices) + supStatus
             ttsVoiceList.removeAllViews()
         } else {
             ttsSummaryText.text =
-                getString(R.string.tts_summary, installed.size, langs.size)
+                getString(R.string.tts_summary, installed.size, langs.size) + supStatus
             renderTtsVoices(installed)
         }
     }

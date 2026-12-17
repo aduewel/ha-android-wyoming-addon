@@ -58,6 +58,7 @@ android {
 }
 
 dependencies {
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
 }
