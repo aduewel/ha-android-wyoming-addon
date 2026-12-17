@@ -19,18 +19,18 @@ jobs:
         uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
-          deny-licenses: >-
-            GPL-2.0,
-            GPL-2.0-only,
-            GPL-2.0-or-later,
-            GPL-3.0,
-            GPL-3.0-only,
-            GPL-3.0-or-later,
-            AGPL-3.0,
-            AGPL-3.0-only,
-            AGPL-3.0-or-later,
-            LGPL-2.1,
-            LGPL-2.1-only,
-            LGPL-3.0,
-            LGPL-3.0-or-later
+          allow-licenses: >-
+            Apache-2.0,
+            MIT,
+            BSD-2-Clause,
+            BSD-3-Clause,
+            ISC,
+            EPL-1.0,
+            EPL-2.0,
+            0BSD,
+            CC0-1.0,
+            Unlicense,
+            JSON,
+            Python-2.0,
+            PSF-2.0
           comment-summary-in-pr: always
