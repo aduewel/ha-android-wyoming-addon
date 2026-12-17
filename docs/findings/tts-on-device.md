@@ -22,6 +22,10 @@ Related issue: [#26](https://github.com/aduewel/ha-android-wyoming-addon/issues/
 | **Piper Thorsten Medium INT8** (`nnapi`, 4 threads) | 18 MB | `1797 ms` | Native crash | — | — | — |
 | **Kokoro-82M LiteRT** (`tasks-audio` 1.4.0, `kokoro_int8_gpu_fp16.litertlm`, `CPU`) | 281 MB | **`123 ms`** | `3829 ms` (cold `4428 ms`) | `7.38 s` | **`0.519`** | `~501 MB` |
 | **Kokoro-82M LiteRT** (`tasks-audio` 1.4.0, `GPU` / Tensor G5 `NPU`) | 281–298 MB | `82 ms` (NPU) | Failed (`Failed to compile model` / `Failed to allocate tensors`) | — | — | — |
+| **Soniqo Kokoro `GERMAN_MARTIN`** (`audio.soniqo:speech:0.0.29`, CPU) | ~162 MB | `4831 ms` | `7134 ms` (cold `12487 ms`, TTFB `7134 ms`) | `5.20 s` | `1.372` | `~498 MB` |
+| **Soniqo Kokoro `GERMAN_VICTORIA`** (`audio.soniqo:speech:0.0.29`, CPU) | ~162 MB | `6046 ms` | `7322 ms` (cold `13668 ms`, TTFB `7322 ms`) | `6.33 s` | `1.162` | `~498 MB` |
+| **Soniqo Kokoro `MULTILINGUAL`** (`audio.soniqo:speech:0.0.29`, `en`, CPU) | ~162 MB+ | `6510 ms` | `12051 ms` (cold `17253 ms`, TTFB `12051 ms`) | `6.15 s` | `1.970` | `~498 MB` |
+| **`ffmpegkit-maintained/kokoro-android`** (`0.1.0`) | ~300 MB (`hexgrad/Kokoro-82M`) | — | Not published on Maven Central / no GitHub Releases (uses GPL `espeak-ng` + ONNX Runtime; streaming/54 voices gated behind paid Pro) | — | — | — |
 
 ### Thread Count Comparison (Piper Thorsten Medium INT8, CPU, 3 warm runs each, ~3.0–3.25 s audio)
 
@@ -53,6 +57,11 @@ Related issue: [#26](https://github.com/aduewel/ha-android-wyoming-addon/issues/
    - **2x faster than ONNX Kokoro on CPU:** `RTF 0.519` (`3829 ms` for `7.38 s` audio; `123 ms` init; `~501 MB` PSS) with zero GPL dependencies (`espeak-ng` is not needed).
    - **Language limitation:** Kokoro v1.0 `.litertlm` supports 9 languages (EN-US, EN-GB, ES, FR, HI, IT, JA, PT-BR, ZH), **no German** yet.
    - **Delegate caveat on Pixel 10 (`tasks-audio` 1.4.0):** `Delegate.GPU` failed to compile the graph and the Tensor G5 `.litertlm` bundle failed tensor allocation in `TtsVocoderCalculator`; `Delegate.CPU` ran cleanly.
+6. **Soniqo (`audio.soniqo:speech:0.0.29`):**
+   - Ships German Kokoro fine-tunes (`GERMAN_MARTIN` & `GERMAN_VICTORIA`, ~162 MB each) with a built-in 50k-word German G2P dictionary (no `espeak-ng`).
+   - Requires `compileSdk = 37`, initializes in `~4.8–6.5 s`, uses `~498 MB` PSS, and runs around real-time (`RTF ~0.94–1.37` on German, `1.18–1.97` on English; ~7–12 s TTFB for a short sentence because `synthesize()` returns the full buffer).
+7. **`ffmpegkit-maintained/kokoro-android`:**
+   - Not yet published on Maven Central (`0.1.0` returns 404) and has no GitHub Releases; built on `espeak-ng` (GPL) + ONNX Runtime with streaming/54 voices gated behind a paid Pro tier.
 
 ---
 
@@ -67,3 +76,6 @@ Generated on Pixel 10 Pro XL using *The North Wind and the Sun* / *Der Nordwind 
 | [`en_north_wind_google_tts.ogg`](samples/en_north_wind_google_tts.ogg) | `en-US` | Google TTS (`en-us-x-sfg-local`) | `30.9 s` | `1.56 s` | `0.051` |
 | [`de_nordwind_thorsten_piper.ogg`](samples/de_nordwind_thorsten_piper.ogg) | `de-DE` | Piper VITS Thorsten Medium INT8 (`sherpa-onnx`, CPU, 2T) | `30.5 s` | `8.23 s` | `0.270` |
 | [`de_nordwind_google_tts.ogg`](samples/de_nordwind_google_tts.ogg) | `de-DE` | Google TTS (`de-de-x-deb-local`) | `38.4 s` | `2.00 s` | `0.052` |
+| [`de_nordwind_soniqo_martin.ogg`](samples/de_nordwind_soniqo_martin.ogg) | `de-DE` | Soniqo Kokoro `GERMAN_MARTIN` (CPU) | `45.8 s` | `48.19 s` | `1.053` |
+| [`de_nordwind_soniqo_victoria.ogg`](samples/de_nordwind_soniqo_victoria.ogg) | `de-DE` | Soniqo Kokoro `GERMAN_VICTORIA` (CPU) | `52.4 s` | `49.11 s` | `0.938` |
+| [`en_north_wind_soniqo.ogg`](samples/en_north_wind_soniqo.ogg) | `en-US` | Soniqo Kokoro `MULTILINGUAL` (CPU) | `41.2 s` | `48.58 s` | `1.180` |
