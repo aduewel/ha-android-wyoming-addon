@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import dev.local.wyomingbridge.model.ModelManager
 import dev.local.wyomingbridge.wyoming.SttHandler
 import dev.local.wyomingbridge.wyoming.TtsHandler
 import dev.local.wyomingbridge.wyoming.WyomingServer
@@ -53,8 +54,8 @@ class BridgeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val sttPort = intent?.getIntExtra(EXTRA_STT_PORT, DEFAULT_STT_PORT) ?: DEFAULT_STT_PORT
-        val ttsPort = intent?.getIntExtra(EXTRA_TTS_PORT, DEFAULT_TTS_PORT) ?: DEFAULT_TTS_PORT
+        sttPort = intent?.getIntExtra(EXTRA_STT_PORT, DEFAULT_STT_PORT) ?: DEFAULT_STT_PORT
+        ttsPort = intent?.getIntExtra(EXTRA_TTS_PORT, DEFAULT_TTS_PORT) ?: DEFAULT_TTS_PORT
         val language = intent?.getStringExtra(EXTRA_LANGUAGE) ?: DEFAULT_LANGUAGE
 
         startForeground(
@@ -65,6 +66,7 @@ class BridgeService : Service() {
 
         if (!running) {
             running = true
+            isRunning = true
             val stt = SttHandler(this, mainHandler, language)
             val tts = TtsHandler(this, mainHandler)
             sttHandler = stt
@@ -84,6 +86,7 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         running = false
+        isRunning = false
         try {
             unregisterReceiver(micTestReceiver)
         } catch (_: Exception) {
@@ -98,6 +101,35 @@ class BridgeService : Service() {
         ttsHandler = null
         Log.i(TAG, "Bridge stopped")
         super.onDestroy()
+    }
+
+    /**
+     * Downloads on-device language packs, e.g. via
+     * `adb shell am broadcast -a dev.local.wyomingbridge.MIC_TEST --es download de-DE`.
+     */
+    private fun downloadModels(languages: String) {
+        val langs = languages.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        Log.i(TAG, "Downloading language packs: $langs")
+        ModelManager(this).downloadModels(
+            langs,
+            object : ModelManager.OnModelDownloadListener {
+                override fun onScheduled() {
+                    Log.i(TAG, "Model download scheduled")
+                }
+
+                override fun onProgress(progress: Int) {
+                    Log.i(TAG, "Model download progress: $progress")
+                }
+
+                override fun onComplete() {
+                    Log.i(TAG, "Model download complete")
+                }
+
+                override fun onError(errorCode: Int) {
+                    Log.w(TAG, "Model download error: $errorCode")
+                }
+            },
+        )
     }
 
     private fun buildNotification(sttPort: Int, ttsPort: Int): Notification {
@@ -130,6 +162,19 @@ class BridgeService : Service() {
         const val DEFAULT_LANGUAGE = "de-DE"
 
         const val ACTION_MIC_TEST = "dev.local.wyomingbridge.MIC_TEST"
+
+        /** Live status of the running bridge, for the status UI. */
+        @Volatile
+        var isRunning = false
+            private set
+
+        @Volatile
+        var sttPort = DEFAULT_STT_PORT
+            private set
+
+        @Volatile
+        var ttsPort = DEFAULT_TTS_PORT
+            private set
 
         private const val CHANNEL_ID = "bridge"
         private const val NOTIFICATION_ID = 1

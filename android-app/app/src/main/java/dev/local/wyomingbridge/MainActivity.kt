@@ -2,43 +2,210 @@ package dev.local.wyomingbridge
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.Spinner
 import android.widget.TextView
 import dev.local.wyomingbridge.model.ModelManager
 
 /**
- * Minimal status screen: shows on-device recognition support and lets the
- * user start the bridge service manually (the add-on starts it via adb).
+ * Status screen: shows whether the STT/TTS bridge service is running, lists
+ * the on-device recognition (STT) languages with an installer, and shows the
+ * installed offline synthesis (TTS) voices. STT and TTS use separate engines
+ * and separate language packs. The add-on starts the service via adb; the
+ * buttons here are for manual control and debugging.
  */
 class MainActivity : Activity() {
+
+    private lateinit var serviceStatusText: TextView
+    private lateinit var statusDot: View
+    private lateinit var installedLanguagesText: TextView
+    private lateinit var installStatusText: TextView
+    private lateinit var ttsStatusText: TextView
+    private lateinit var languageSpinner: Spinner
+    private lateinit var installButton: Button
+
+    private val modelManager by lazy { ModelManager(this) }
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val statusText = findViewById<TextView>(R.id.statusText)
-        val startButton = findViewById<Button>(R.id.startButton)
+        serviceStatusText = findViewById(R.id.serviceStatusText)
+        statusDot = findViewById(R.id.statusDot)
+        installedLanguagesText = findViewById(R.id.installedLanguagesText)
+        installStatusText = findViewById(R.id.installStatusText)
+        ttsStatusText = findViewById(R.id.ttsStatusText)
+        languageSpinner = findViewById(R.id.languageSpinner)
+        installButton = findViewById(R.id.installButton)
 
-        startButton.setOnClickListener {
+        findViewById<Button>(R.id.startButton).setOnClickListener {
             val intent =
                 Intent(this, BridgeService::class.java)
                     .putExtra(BridgeService.EXTRA_STT_PORT, BridgeService.DEFAULT_STT_PORT)
                     .putExtra(BridgeService.EXTRA_TTS_PORT, BridgeService.DEFAULT_TTS_PORT)
             startForegroundService(intent)
-            statusText.setText(R.string.status_running)
+            // The service starts asynchronously; refresh after it is up.
+            serviceStatusText.postDelayed({ refreshServiceStatus() }, 600)
         }
 
-        ModelManager(this)
-            .checkSupport { support ->
-                val installed = support.installedOnDeviceLanguages
-                val text =
-                    if (installed.isNullOrEmpty()) {
-                        getString(R.string.status_starting)
+        findViewById<Button>(R.id.stopButton).setOnClickListener {
+            stopService(Intent(this, BridgeService::class.java))
+            serviceStatusText.postDelayed({ refreshServiceStatus() }, 400)
+        }
+
+        installButton.setOnClickListener { installSelectedLanguage() }
+
+        initTtsStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshServiceStatus()
+        refreshLanguages()
+    }
+
+    override fun onDestroy() {
+        tts?.shutdown()
+        tts = null
+        super.onDestroy()
+    }
+
+    private fun refreshServiceStatus() {
+        if (BridgeService.isRunning) {
+            serviceStatusText.text =
+                getString(
+                    R.string.service_running,
+                    BridgeService.sttPort,
+                    BridgeService.ttsPort,
+                )
+            val green = Color.parseColor("#2E7D32")
+            statusDot.backgroundTintList = ColorStateList.valueOf(green)
+            serviceStatusText.setTextColor(green)
+        } else {
+            serviceStatusText.setText(R.string.service_stopped)
+            val gray = Color.parseColor("#9E9E9E")
+            statusDot.backgroundTintList = ColorStateList.valueOf(gray)
+            serviceStatusText.setTextColor(gray)
+        }
+    }
+
+    private fun refreshLanguages() {
+        modelManager.checkSupport { support ->
+            val installed = support.installedOnDeviceLanguages.orEmpty()
+            val supported = support.supportedOnDeviceLanguages.orEmpty()
+            val installable = supported.filterNot { installed.contains(it) }.sorted()
+
+            runOnUiThread {
+                installedLanguagesText.text =
+                    if (installed.isEmpty()) {
+                        getString(R.string.no_languages_installed)
                     } else {
-                        "On-device STT: ${installed.joinToString()}"
+                        getString(R.string.installed_languages, installed.joinToString(", "))
                     }
-                runOnUiThread { statusText.text = text }
+
+                val adapter =
+                    ArrayAdapter(this, android.R.layout.simple_spinner_item, installable)
+                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                languageSpinner.adapter = adapter
+                languageSpinner.onItemSelectedListener =
+                    object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(
+                            parent: AdapterView<*>?,
+                            view: View?,
+                            position: Int,
+                            id: Long,
+                        ) = Unit
+
+                        override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                    }
+            }
+        }
+    }
+
+    private fun installSelectedLanguage() {
+        val language = languageSpinner.selectedItem as? String
+        if (language.isNullOrEmpty()) return
+
+        installButton.isEnabled = false
+        installStatusText.visibility = View.VISIBLE
+        installStatusText.text = getString(R.string.installing, language)
+
+        modelManager.downloadModels(
+            listOf(language),
+            object : ModelManager.OnModelDownloadListener {
+                override fun onScheduled() {
+                    runOnUiThread {
+                        installStatusText.setText(R.string.install_scheduled)
+                    }
+                }
+
+                override fun onProgress(progress: Int) {
+                    runOnUiThread {
+                        installStatusText.text =
+                            if (progress in 0..100) {
+                                getString(R.string.installing_progress, language, progress)
+                            } else {
+                                getString(R.string.installing, language)
+                            }
+                    }
+                }
+
+                override fun onComplete() {
+                    runOnUiThread {
+                        installStatusText.text = getString(R.string.install_complete, language)
+                        installButton.isEnabled = true
+                        refreshLanguages()
+                    }
+                }
+
+                override fun onError(errorCode: Int) {
+                    runOnUiThread {
+                        installStatusText.text = getString(R.string.install_error, errorCode)
+                        installButton.isEnabled = true
+                    }
+                }
+            },
+        )
+    }
+
+    /** Query the TTS engine for installed offline voices (separate from STT). */
+    private fun initTtsStatus() {
+        ttsStatusText.setText(R.string.tts_not_ready)
+        tts =
+            TextToSpeech(this) { status ->
+                ttsReady = status == TextToSpeech.SUCCESS
+                runOnUiThread { refreshTtsStatus() }
+            }
+    }
+
+    private fun refreshTtsStatus() {
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            ttsStatusText.setText(R.string.tts_not_ready)
+            return
+        }
+        val langs =
+            engine.voices
+                .filter { !it.isNetworkConnectionRequired }
+                .filter { engine.isLanguageAvailable(it.locale) >= TextToSpeech.LANG_AVAILABLE }
+                .map { it.locale.toLanguageTag() }
+                .distinct()
+                .sorted()
+        ttsStatusText.text =
+            if (langs.isEmpty()) {
+                getString(R.string.tts_no_voices)
+            } else {
+                getString(R.string.tts_voices, langs.joinToString(", "))
             }
     }
 }

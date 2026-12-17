@@ -45,11 +45,18 @@ class ModelManager(private val context: Context) {
     /** Downloads the given language packs in the background. */
     fun downloadModels(languages: List<String>, listener: OnModelDownloadListener) {
         val intent =
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putStringArrayListExtra(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                // triggerModelDownload() evaluates EXTRA_LANGUAGE (singular).
+                // EXTRA_LANGUAGE_PREFERENCE alone is ignored by the on-device
+                // engine, which then falls back to the system default language
+                // (showing a "Download English (US) update" dialog). Set both.
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languages.firstOrNull().orEmpty())
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putStringArrayListExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
                     ArrayList(languages),
                 )
+            }
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         recognizer.triggerModelDownload(
             intent,
