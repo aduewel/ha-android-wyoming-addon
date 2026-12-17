@@ -181,14 +181,8 @@ install_apk() {
     fi
 }
 
-# ------------------------------------------------------------------------------
-# Keep the app alive on one device: Doze whitelist + foreground service start.
-# ------------------------------------------------------------------------------
-provision_device() {
+start_bridge() {
     local serial="$1"
-    bashio::log.info "Whitelisting ${PACKAGE} from Doze battery optimization on ${serial}"
-    adb -s "${serial}" shell dumpsys deviceidle whitelist "+${PACKAGE}" || true
-
     bashio::log.info "Starting bridge foreground service on ${serial}"
     # adb shell drops empty arguments, so only pass the language extra when
     # the option actually has a value (the app falls back to its default).
@@ -204,6 +198,21 @@ provision_device() {
         --ei tts_port "${TTS_PORT}" \
         "${lang_args[@]}" \
         || bashio::log.error "Could not start ${SERVICE} on ${serial}"
+}
+
+bridge_alive() {
+    local serial="$1"
+    adb -s "${serial}" shell pidof "${PACKAGE}" >/dev/null 2>&1
+}
+
+# ------------------------------------------------------------------------------
+# Keep the app alive on one device: Doze whitelist + foreground service start.
+# ------------------------------------------------------------------------------
+provision_device() {
+    local serial="$1"
+    bashio::log.info "Whitelisting ${PACKAGE} from Doze battery optimization on ${serial}"
+    adb -s "${serial}" shell dumpsys deviceidle whitelist "+${PACKAGE}" || true
+    start_bridge "${serial}"
 }
 
 # ------------------------------------------------------------------------------
@@ -269,6 +278,11 @@ sync_devices() {
                 || ! adb forward --list | grep -q "^${serial}[[:space:]].*tcp:${DEV_TTS[$serial]}"; then
                 bashio::log.info "Port forwardings missing for ${serial} - restoring"
                 setup_forwards "${serial}" "${DEV_STT[$serial]}" "${DEV_TTS[$serial]}"
+            fi
+            # Bridge app process died or failed initial start?
+            if ! bridge_alive "${serial}"; then
+                bashio::log.warning "Bridge process missing on ${serial} - restarting service"
+                start_bridge "${serial}"
             fi
         fi
     done
@@ -393,6 +407,15 @@ send_discovery
 while true; do
     sleep "${CHECK_INTERVAL}"
 
+    # adb server lost its all-interfaces binding (e.g. restarted by an
+    # adb command without -a)? Restore it before sync_devices so freshly
+    # restored port forwardings are not wiped immediately afterwards.
+    if bashio::config.true 'expose_adb_port' && ! adb_server_external; then
+        bashio::log.info "ADB server not listening on all interfaces - restarting with -a"
+        adb kill-server >/dev/null 2>&1
+        start_adb_server
+    fi
+
     # Hot-plug: reconcile the device set (provisions new phones, drops
     # vanished ones) without touching the other active devices.
     sync_devices
@@ -411,13 +434,5 @@ while true; do
     if ! status_alive; then
         bashio::log.info "Status page missing - restarting"
         start_status_server
-    fi
-
-    # adb server lost its all-interfaces binding (e.g. restarted by an
-    # adb command without -a)? Restore it when exposure is enabled.
-    if bashio::config.true 'expose_adb_port' && ! adb_server_external; then
-        bashio::log.info "ADB server not listening on all interfaces - restarting with -a"
-        adb kill-server >/dev/null 2>&1
-        start_adb_server
     fi
 done
