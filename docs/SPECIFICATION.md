@@ -18,14 +18,18 @@ local speech models (e.g. Qwen).
 │  │ Home Assistant Core  │◄──────►│ HA Add-on: android_wyoming       │   │
 │  │ (Wyoming Integration │ TCP    │ - android-tools (adb daemon)     │   │
 │  │  via Supervisor      │ 10300  │ - ADB watchdog & auto-provision  │   │
-│  │  discovery)          │ 10200  │ - Persistent adbkey (/data)      │   │
-│  └──────────────────────┘        └────────────────┬─────────────────┘   │
+│  │  discovery)          │ 10200  │   (per connected phone)          │   │
+│  └──────────────────────┘        │ - Wyoming load-balancing router  │   │
+│                                  │   (routes sessions to idle,      │   │
+│                                  │    capability-matched phones)    │   │
+│                                  │ - Persistent adbkey (/data)      │   │
+│                                  └────────────────┬─────────────────┘   │
 └───────────────────────────────────────────────────┼─────────────────────┘
-                                                    │ USB (ADB Forward)
-                                                    │ tcp:10300 (STT)
-                                                    │ tcp:10200 (TTS)
+                                                    │ USB hub (ADB Forward,
+                                                    │ per phone: tcp:25300+idx
+                                                    │ / tcp:25200+idx)
 ┌───────────────────────────────────────────────────▼─────────────────────┐
-│ Android Smartphone (Android 13+, e.g. Pixel 6–10, airplane mode OK)     │
+│ Android Smartphone(s) (Android 13+, e.g. Pixel 6–10, airplane mode OK)  │
 │                                                                         │
 │  ┌──────────────────────────────────────────────────────────────────┐   │
 │  │ Android Wyoming Bridge App (Kotlin, minSdk 33, single APK)       │   │
@@ -44,6 +48,13 @@ local speech models (e.g. Qwen).
 │  └────────────────────────────────┘  └──────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+With **multiple phones** (issue #25) the add-on provisions every connected
+device and the Wyoming router load-balances: `describe` responses are
+aggregated (deduplicated language/voice union), and each `transcribe` /
+`synthesize` session is routed to an idle phone supporting the requested
+language/voice, with brief queuing and failover. Home Assistant still sees a
+single STT and TTS provider.
 
 ## 2. Hardware compatibility (Pixel 6 through 10 & other Android devices)
 
@@ -159,7 +170,10 @@ ha-android-wyoming-addon/
 └── android_wyoming/                # The actual Home Assistant add-on
     ├── config.yaml
     ├── Dockerfile
-    ├── run.sh
+    ├── run.sh                      # Multi-device ADB watchdog
+    ├── wyoming-router.py           # Wyoming load-balancing router (issue #25)
+    ├── status-server.py            # Ingress status page (per-device cards)
+    ├── tests/                      # Python unit tests (router + status page)
     ├── DOCS.md
     ├── icon.png                    # 128x128 px
     └── logo.png                    # 250x100 px
@@ -213,32 +227,45 @@ schema:
   auto_install_apk: bool
 ```
 
-### 4.5 `run.sh` watchdog flow
+### 4.5 `run.sh` watchdog flow (multi-device)
 
 1. Set environment variables (`HOME=/data`, `ANDROID_SDK_HOME=/data`).
-2. `adb start-server` and wait until `adb devices` reports the status `device`
-   (handle `unauthorized`/`offline` states with clear log messages).
-3. Optional: check/install the APK (`adb install -r /app/bridge.apk`) and
-   disable battery optimization (`dumpsys deviceidle whitelist`).
-4. Create the port forwardings:
-   ```bash
-   adb forward tcp:10300 tcp:10300
-   adb forward tcp:10200 tcp:10200
-   ```
-5. Start the foreground service on the Android device:
-   ```bash
-   adb shell am start-foreground-service -n dev.local.wyomingbridge/.BridgeService
-   ```
-6. In an endless loop, verify the connection and forwardings every few seconds
-   and restore them automatically on USB reconnect.
-7. Send Supervisor discovery for **both** endpoints (two discovery messages,
-   one per port):
+2. `adb start-server` and wait until `adb devices` reports at least one phone
+   in state `device` (handle `unauthorized`/`offline` states with clear log
+   messages).
+3. Start the **Wyoming router** (`wyoming-router.py`) on `0.0.0.0:10300`
+   (STT) / `:10200` (TTS) and the Ingress status page.
+4. Reconcile the device set with `adb devices` (every few seconds):
+   - **New phone:** assign stable per-device forward ports from
+     `/data/wyoming_ports.json` (STT `25300+idx`, TTS `25200+idx`), install
+     the APK (`adb -s <serial> install -r /app/bridge.apk`), whitelist from
+     Doze (`dumpsys deviceidle whitelist`), create the forwardings
+     (`adb -s <serial> forward tcp:253xx tcp:10300` etc.) and start the
+     foreground service:
+     ```bash
+     adb -s <serial> shell am start-foreground-service \
+       -n dev.local.wyomingbridge/.BridgeService
+     ```
+   - **Vanished phone:** drop it from the registry; other phones keep running.
+   - **Existing phone with lost forwardings:** restore them.
+5. Write the live device registry (`/tmp/wyoming_devices.json`: serial, model,
+   per-device STT/TTS ports) consumed by the router; the router probes each
+   phone's `describe` to learn its languages/voices and mirrors busy/health
+   state to `/tmp/wyoming_router_state.json` for the status page.
+6. The router answers `describe` with the deduplicated union of all healthy
+   phones' capabilities and routes `transcribe` / `synthesize` to an idle,
+   capability-matched phone (queuing + failover, see issue #25).
+7. Send Supervisor discovery for **both** aggregated endpoints (two discovery
+   messages, one per port):
    ```bash
    bashio::discovery "wyoming" "$(bashio::var.json uri "tcp://$(hostname):10300")"
    bashio::discovery "wyoming" "$(bashio::var.json uri "tcp://$(hostname):10200")"
    ```
    Home Assistant then shows two discovered "Wyoming Protocol" entries (STT
    and TTS); both are confirmed once and survive add-on restarts.
+
+> **Multi-phone hardware note:** use a **powered USB hub** so the host's USB
+> port is not overloaded while several phones charge and provision.
 
 ## 5. Distribution & updates
 

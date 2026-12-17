@@ -3,12 +3,11 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:trixie-2026.11.1
 FROM ${BUILD_FROM}
 
-# adb (Android Debug Bridge client), socat for the endpoint proxies,
-# netcat for the health check and python3 for the Ingress status page.
+# adb (Android Debug Bridge client), netcat for the health check and python3
+# for the Wyoming router + Ingress status page.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         adb \
-        socat \
         netcat-openbsd \
         python3 \
     && rm -rf /var/lib/apt/lists/*
@@ -18,7 +17,8 @@ RUN apt-get update \
 COPY bridge.apk /app/bridge.apk
 COPY run.sh /run.sh
 COPY status-server.py /status-server.py
-RUN chmod a+x /run.sh /status-server.py
+COPY wyoming-router.py /wyoming-router.py
+RUN chmod a+x /run.sh /status-server.py /wyoming-router.py
 
 # Keep ADB keys and SDK state in the persistent /data volume so that the
 # phone pairing survives add-on restarts and updates.

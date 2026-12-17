@@ -26,24 +26,30 @@ flowchart LR
     HA["Home Assistant\n(Assist / Wyoming)"]
 
     subgraph Addon["Supervisor Add-on (android_wyoming)"]
-        Proxies["socat Proxies\n10300 (STT) · 10200 (TTS)"]
+        Router["Wyoming Router\n10300 (STT) · 10200 (TTS)\nload-balances across phones"]
         Watchdog["ADB Watchdog & Status\n(run.sh · Ingress :9000)"]
     end
 
-    subgraph Phone["Android Phone (USB / ADB)"]
-        STT["Wyoming STT (:10300)\nOn-device SpeechRecognizer"]
-        TTS["Wyoming TTS (:10200)\nOffline Neural TextToSpeech"]
+    subgraph Phones["Android Phones (USB / ADB)"]
+        STT1["Phone 1\nWyoming STT/TTS"]
+        STT2["Phone 2\nWyoming STT/TTS"]
+        STTN["Phone N\nWyoming STT/TTS"]
     end
 
-    HA <-->|"TCP 10300 / 10200"| Proxies
-    Proxies <-->|"adb forward"| STT
-    Proxies <-->|"adb forward"| TTS
-    Watchdog -.->|"Provisioning & Keepalive"| Phone
+    HA <-->|"TCP 10300 / 10200"| Router
+    Router <-->|"adb forward (per device)"| STT1
+    Router <-->|"adb forward (per device)"| STT2
+    Router <-->|"adb forward (per device)"| STTN
+    Watchdog -.->|"Provisioning & Keepalive"| Phones
 ```
 
 - The **add-on** keeps the USB connection alive (persistent ADB keys in
   `/data`, auto-reconnect, APK install, Doze whitelist) and advertises the
-  phone to Home Assistant via Supervisor discovery.
+  phones to Home Assistant via Supervisor discovery.
+- A **Wyoming load-balancing router** replaces the old per-port proxies:
+  Home Assistant sees one STT and one TTS endpoint, while each session is
+  routed to an idle, capability-matched phone (language/voice aware, with
+  brief queuing and failover). Multiple phones therefore run in parallel.
 - The **Android app** runs a foreground service with two Wyoming TCP servers.
   Audio is injected into the on-device speech recognizer through
   `RecognizerIntent.EXTRA_AUDIO_SOURCE` (a pipe), so the phone's microphone is
@@ -78,6 +84,29 @@ flowchart LR
 5. Two discovered integrations appear (one for STT, one for TTS) — confirm
    both under *Settings → Devices & services*, then use them in your Assist
    voice pipeline.
+
+### Multiple phones
+
+The add-on supports **several phones at the same time** (issue #25). Every
+connected phone is provisioned automatically (APK install, Doze whitelist,
+service start, port forwarding) and the Wyoming router load-balances across
+them:
+
+- Each session (`transcribe` / `synthesize`) is routed to an **idle phone that
+  supports the requested language/voice**; concurrent requests from multiple
+  satellites run in parallel on different phones.
+- If all matching phones are busy, sessions queue briefly; if a phone drops,
+  the router fails over to the next eligible one.
+- Phones can be hot-plugged at any time — existing sessions on the other
+  phones are not disrupted.
+- The Ingress status page shows one card per phone (model, serial, busy/idle,
+  languages/voices) and the benchmark can run per device or across all
+  devices.
+
+> **Powered USB hub recommended:** phones charge while attached. With two or
+> more phones, use a **powered (externally supplied) USB hub** so the HA
+> host's USB port is not overloaded (a typical host port supplies ~0.9–1.5 A,
+> a phone in boot/provisioning mode can draw more).
 
 ### Installing offline STT & TTS language packs
 

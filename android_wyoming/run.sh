@@ -2,16 +2,22 @@
 # vim: ft=bash
 # shellcheck shell=bash
 # ==============================================================================
-# Android Wyoming Voice Bridge - add-on watchdog
+# Android Wyoming Voice Bridge - add-on watchdog (multi-device)
 #
-# - Waits for the Android phone over USB (ADB)
-# - Installs/updates the bridge APK (optional)
-# - Whitelists the app from Doze battery optimization
-# - Sets up adb port forwardings (STT 10300, TTS 10200)
+# - Waits for Android phones over USB (ADB) and enumerates ALL connected
+#   devices (multi-phone support, see issue #25)
+# - Installs/updates the bridge APK on every phone (optional)
+# - Whitelists the app from Doze battery optimization per phone
+# - Assigns stable per-device internal forward ports (STT 25300+idx,
+#   TTS 25200+idx) recorded in /data/wyoming_ports.json
+# - Maintains a live device registry (/tmp/wyoming_devices.json) consumed by
+#   the Wyoming load-balancing router
+# - Runs the Wyoming router on 0.0.0.0:10300 (STT) / :10200 (TTS), replacing
+#   the former socat proxies: one aggregated endpoint for Home Assistant that
+#   routes each session to an idle, capability-matched phone
 # - Optionally exposes the adb server (5037) for remote debugging
-# - Starts the bridge foreground service on the phone
 # - Sends Wyoming discovery to Home Assistant (one message per endpoint)
-# - Re-establishes everything automatically on USB reconnects
+# - Handles USB hot-plug per device without disrupting other devices
 # ==============================================================================
 
 set -u
@@ -21,65 +27,104 @@ readonly SERVICE="${PACKAGE}/.BridgeService"
 readonly APK_PATH="/app/bridge.apk"
 readonly STT_PORT=10300
 readonly TTS_PORT=10200
-# Internal adb-forward ports: adb forward binds to loopback only, so the
-# public endpoints are socat proxies on 0.0.0.0 forwarding to these.
-readonly STT_FWD=25300
-readonly TTS_FWD=25200
+# Internal adb-forward port bases: adb forward binds to loopback only, so the
+# public endpoints are served by the Wyoming router on 0.0.0.0. Each device
+# gets its own forward pair (25300+idx / 25200+idx), assigned stably per
+# serial and persisted in /data.
+readonly STT_FWD_BASE=25300
+readonly TTS_FWD_BASE=25200
 # Ingress status page (see config.yaml ingress_port).
 readonly STATUS_PORT=9000
 readonly CHECK_INTERVAL=5
+# Live device registry read by wyoming-router.py (atomic writes).
+readonly DEVICE_REGISTRY="/tmp/wyoming_devices.json"
+# Stable serial -> forward-port mapping (persistent across restarts).
+readonly PORT_MAP="/data/wyoming_ports.json"
 
 # ADB keys (adbkey/adbkey.pub) live in the persistent /data volume.
 export HOME=/data
 export ANDROID_SDK_HOME=/data
 mkdir -p /data
 
-bashio::log.info "Starting Android Wyoming Voice Bridge watchdog"
+# Known devices: serial -> "stt_port tts_port", plus model for the registry.
+declare -A DEV_STT=()
+declare -A DEV_TTS=()
+declare -A DEV_MODEL=()
+
+bashio::log.info "Starting Android Wyoming Voice Bridge watchdog (multi-device)"
 
 # ------------------------------------------------------------------------------
-# Wait until adb reports the phone with status "device".
+# Serials currently in "device" state, one per line.
+# ------------------------------------------------------------------------------
+adb_serials() {
+    adb devices | awk 'NR>1 && $2=="device" {print $1}'
+}
+
+# ------------------------------------------------------------------------------
+# Wait until adb reports at least one phone with status "device".
 # ------------------------------------------------------------------------------
 wait_for_device() {
-    local state
     while true; do
-        state="$(adb devices | awk 'NR>1 && NF>=2 {print $2}' | head -n 1)"
-        case "${state}" in
-            device)
-                bashio::log.info "Android device connected"
-                return 0
-                ;;
-            unauthorized)
-                bashio::log.warning "Phone is unauthorized - confirm 'Always allow from this computer' on the phone display"
-                ;;
-            offline)
-                bashio::log.warning "Phone is offline - retrying"
-                ;;
-            "")
-                bashio::log.warning "No Android device found - connect the phone via USB"
-                ;;
-            *)
-                bashio::log.warning "Unexpected device state: ${state}"
-                ;;
-        esac
+        if [[ -n "$(adb_serials)" ]]; then
+            bashio::log.info "Android device(s) connected"
+            return 0
+        fi
+        local states
+        states="$(adb devices | awk 'NR>1 && NF>=2 {print $2}' | sort | uniq -c | tr '\n' ';')"
+        if [[ -n "${states}" ]]; then
+            bashio::log.warning "No phone in 'device' state yet (${states}) - unauthorized/offline?"
+        else
+            bashio::log.warning "No Android device found - connect a phone via USB"
+        fi
         sleep 5
     done
 }
 
 # ------------------------------------------------------------------------------
-# Install or update the bridge APK when auto_install_apk is enabled.
+# Assign (or reuse) the stable internal forward ports for one serial.
+# Prints "<stt_port> <tts_port>".
+# ------------------------------------------------------------------------------
+assign_ports() {
+    local serial="$1"
+    python3 - "${PORT_MAP}" "${STT_FWD_BASE}" "${TTS_FWD_BASE}" "${serial}" <<'PYEOF'
+import json, os, sys
+path, stt_base, tts_base, serial = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+try:
+    with open(path, "r", encoding="utf-8") as f:
+        mapping = json.load(f)
+except (OSError, ValueError):
+    mapping = {}
+if serial not in mapping:
+    used = {v.get("stt") for v in mapping.values()}
+    idx = 0
+    while stt_base + idx in used:
+        idx += 1
+    mapping[serial] = {"stt": stt_base + idx, "tts": tts_base + idx}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(mapping, f)
+    os.replace(tmp, path)
+entry = mapping[serial]
+print(entry["stt"], entry["tts"])
+PYEOF
+}
+
+# ------------------------------------------------------------------------------
+# Install or update the bridge APK on one device when auto_install_apk is set.
 # ------------------------------------------------------------------------------
 install_apk() {
+    local serial="$1"
     if ! bashio::config.true 'auto_install_apk'; then
-        bashio::log.info "auto_install_apk disabled - skipping APK installation"
+        bashio::log.info "auto_install_apk disabled - skipping APK installation on ${serial}"
         return 0
     fi
     if [[ ! -f "${APK_PATH}" ]]; then
         bashio::log.warning "No APK found at ${APK_PATH} - skipping installation"
         return 0
     fi
-    bashio::log.info "Installing bridge APK on the phone"
+    bashio::log.info "Installing bridge APK on ${serial}"
     local out rc
-    out="$(adb install -r "${APK_PATH}" 2>&1)"
+    out="$(adb -s "${serial}" install -r "${APK_PATH}" 2>&1)"
     rc=$?
     # Signature mismatch (e.g. the phone has a build signed with a different
     # debug keystore than the one bundled here). -r cannot replace across
@@ -87,27 +132,28 @@ install_apk() {
     # app data (voice packs, settings); a stable committed debug keystore
     # keeps routine updates signature-compatible so this rarely triggers.
     if [[ ${rc} -ne 0 ]] && grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" <<<"${out}"; then
-        bashio::log.warning "Signature mismatch - reinstalling ${PACKAGE} from scratch"
-        adb uninstall "${PACKAGE}" >/dev/null 2>&1
-        out="$(adb install "${APK_PATH}" 2>&1)"
+        bashio::log.warning "Signature mismatch - reinstalling ${PACKAGE} on ${serial} from scratch"
+        adb -s "${serial}" uninstall "${PACKAGE}" >/dev/null 2>&1
+        out="$(adb -s "${serial}" install "${APK_PATH}" 2>&1)"
         rc=$?
     fi
     if [[ ${rc} -eq 0 ]]; then
-        bashio::log.info "Bridge APK installed"
+        bashio::log.info "Bridge APK installed on ${serial}"
     else
-        bashio::log.error "APK installation failed: ${out}"
+        bashio::log.error "APK installation failed on ${serial}: ${out}"
         return 1
     fi
 }
 
 # ------------------------------------------------------------------------------
-# Keep the app alive: Doze whitelist + foreground service start.
+# Keep the app alive on one device: Doze whitelist + foreground service start.
 # ------------------------------------------------------------------------------
 provision_device() {
-    bashio::log.info "Whitelisting ${PACKAGE} from Doze battery optimization"
-    adb shell dumpsys deviceidle whitelist "+${PACKAGE}" || true
+    local serial="$1"
+    bashio::log.info "Whitelisting ${PACKAGE} from Doze battery optimization on ${serial}"
+    adb -s "${serial}" shell dumpsys deviceidle whitelist "+${PACKAGE}" || true
 
-    bashio::log.info "Starting bridge foreground service"
+    bashio::log.info "Starting bridge foreground service on ${serial}"
     # adb shell drops empty arguments, so only pass the language extra when
     # the option actually has a value (the app falls back to its default).
     local lang
@@ -116,53 +162,112 @@ provision_device() {
     if [[ -n "${lang}" ]]; then
         lang_args=(--es language "${lang}")
     fi
-    adb shell am start-foreground-service \
+    adb -s "${serial}" shell am start-foreground-service \
         -n "${SERVICE}" \
         --ei stt_port "${STT_PORT}" \
         --ei tts_port "${TTS_PORT}" \
         "${lang_args[@]}" \
-        || bashio::log.error "Could not start ${SERVICE}"
+        || bashio::log.error "Could not start ${SERVICE} on ${serial}"
 }
 
 # ------------------------------------------------------------------------------
-# (Re-)create the adb port forwardings.
+# (Re-)create the adb port forwardings for one device.
 # ------------------------------------------------------------------------------
 setup_forwards() {
-    bashio::log.info "Setting up adb port forwardings"
-    adb forward "tcp:${STT_FWD}" "tcp:${STT_PORT}" \
-        || bashio::log.error "Forward for STT port ${STT_PORT} failed"
-    adb forward "tcp:${TTS_FWD}" "tcp:${TTS_PORT}" \
-        || bashio::log.error "Forward for TTS port ${TTS_PORT} failed"
-    start_proxies
+    local serial="$1" stt="$2" tts="$3"
+    bashio::log.info "Setting up adb port forwardings for ${serial} (stt ${stt} / tts ${tts})"
+    adb -s "${serial}" forward "tcp:${stt}" "tcp:${STT_PORT}" \
+        || bashio::log.error "Forward for STT port ${STT_PORT} failed on ${serial}"
+    adb -s "${serial}" forward "tcp:${tts}" "tcp:${TTS_PORT}" \
+        || bashio::log.error "Forward for TTS port ${TTS_PORT} failed on ${serial}"
 }
 
 # ------------------------------------------------------------------------------
-# Expose the loopback-only adb forwards on all interfaces so Home Assistant
-# can reach the endpoints (the add-on container has its own network namespace).
+# Write the live device registry consumed by wyoming-router.py.
 # ------------------------------------------------------------------------------
-stt_proxy_pid=""
-tts_proxy_pid=""
-
-start_proxies() {
-    # base-debian has no procps, so track the proxy PIDs ourselves.
-    [[ -n "${stt_proxy_pid}" ]] && kill "${stt_proxy_pid}" 2>/dev/null
-    [[ -n "${tts_proxy_pid}" ]] && kill "${tts_proxy_pid}" 2>/dev/null
-    socat "TCP-LISTEN:${STT_PORT},fork,bind=0.0.0.0" "TCP:127.0.0.1:${STT_FWD}" &
-    stt_proxy_pid=$!
-    socat "TCP-LISTEN:${TTS_PORT},fork,bind=0.0.0.0" "TCP:127.0.0.1:${TTS_FWD}" &
-    tts_proxy_pid=$!
-    bashio::log.info "Endpoint proxies listening on 0.0.0.0:${STT_PORT} and :${TTS_PORT}"
+write_registry() {
+    local tmp="${DEVICE_REGISTRY}.tmp"
+    {
+        for serial in "${!DEV_STT[@]}"; do
+            printf '%s|%s|%s|%s\n' \
+                "${serial}" "${DEV_MODEL[$serial]:-?}" "${DEV_STT[$serial]}" "${DEV_TTS[$serial]}"
+        done
+    } | python3 -c '
+import json, sys
+devices = []
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    if not line:
+        continue
+    serial, model, stt, tts = line.split("|")
+    devices.append({"serial": serial, "model": model, "stt_port": int(stt), "tts_port": int(tts)})
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump({"devices": devices}, f)
+' "${tmp}"
+    mv "${tmp}" "${DEVICE_REGISTRY}"
 }
 
-proxies_alive() {
-    [[ -n "${stt_proxy_pid}" ]] && kill -0 "${stt_proxy_pid}" 2>/dev/null || return 1
-    [[ -n "${tts_proxy_pid}" ]] && kill -0 "${tts_proxy_pid}" 2>/dev/null || return 1
-    return 0
+# ------------------------------------------------------------------------------
+# Reconcile the known device set with `adb devices`:
+# - new device: assign ports, install APK, forward, start service
+# - vanished device: drop from the registry (other devices keep running)
+# - existing device with lost forwards: restore them
+# ------------------------------------------------------------------------------
+sync_devices() {
+    local current serial stt tts
+    current="$(adb_serials)"
+
+    for serial in ${current}; do
+        if [[ -z "${DEV_STT[$serial]:-}" ]]; then
+            bashio::log.info "New Android device detected: ${serial}"
+            read -r stt tts <<<"$(assign_ports "${serial}")"
+            DEV_STT[$serial]="${stt}"
+            DEV_TTS[$serial]="${tts}"
+            DEV_MODEL[$serial]="$(adb -s "${serial}" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
+            install_apk "${serial}" || true
+            setup_forwards "${serial}" "${stt}" "${tts}"
+            provision_device "${serial}"
+        else
+            # Forwardings lost (e.g. after adb server restart)?
+            if ! adb forward --list | grep -q "^${serial}[[:space:]].*tcp:${DEV_STT[$serial]}" \
+                || ! adb forward --list | grep -q "^${serial}[[:space:]].*tcp:${DEV_TTS[$serial]}"; then
+                bashio::log.info "Port forwardings missing for ${serial} - restoring"
+                setup_forwards "${serial}" "${DEV_STT[$serial]}" "${DEV_TTS[$serial]}"
+            fi
+        fi
+    done
+
+    for serial in "${!DEV_STT[@]}"; do
+        if ! grep -qx "${serial}" <<<"${current}"; then
+            bashio::log.info "Device ${serial} disconnected"
+            unset "DEV_STT[${serial}]" "DEV_TTS[${serial}]" "DEV_MODEL[${serial}]"
+        fi
+    done
+
+    write_registry
+}
+
+# ------------------------------------------------------------------------------
+# Wyoming load-balancing router: replaces the former socat proxies. Serves the
+# aggregated STT (:10300) / TTS (:10200) endpoints for Home Assistant and
+# routes each session to an idle, capability-matched phone.
+# ------------------------------------------------------------------------------
+router_pid=""
+
+start_router() {
+    [[ -n "${router_pid}" ]] && kill "${router_pid}" 2>/dev/null
+    python3 /wyoming-router.py &
+    router_pid=$!
+    bashio::log.info "Wyoming router listening on 0.0.0.0:${STT_PORT} and :${TTS_PORT}"
+}
+
+router_alive() {
+    [[ -n "${router_pid}" ]] && kill -0 "${router_pid}" 2>/dev/null
 }
 
 # ------------------------------------------------------------------------------
 # Ingress status page: a tiny python server that mirrors the app's status screen
-# (detected device, STT languages, TTS voices). Started once and kept alive by
+# (per-device info, STT languages, TTS voices). Started once and kept alive by
 # the watchdog loop below.
 # ------------------------------------------------------------------------------
 status_pid=""
@@ -204,26 +309,22 @@ adb_server_external() {
 }
 
 # ------------------------------------------------------------------------------
-# Wait until both endpoints answer a Wyoming describe request, then announce
-# them to Home Assistant via Supervisor discovery (one message per endpoint).
-# A plain TCP connect is not enough: the adb forward listener accepts even
-# when the bridge service on the phone is down, so probe with a real describe
-# frame and require an info response.
+# Wait until the router answers a Wyoming describe request with at least one
+# healthy device (aggregated asr/tts capabilities). A plain TCP connect is not
+# enough: the router answers even while no phone is provisioned, so probe with
+# a real describe frame and require non-empty capabilities.
 # ------------------------------------------------------------------------------
 wait_for_endpoints() {
-    local port
-    for port in "${STT_PORT}" "${TTS_PORT}"; do
-        bashio::log.info "Waiting for endpoint on port ${port}"
-        local attempts=0
-        until printf '{ "type": "describe" }\n' \
-            | nc -w 2 "localhost" "${port}" 2>/dev/null | grep -q '"type"'; do
-            sleep 1
-            attempts=$((attempts + 1))
-            if (( attempts > 120 )); then
-                bashio::log.warning "Endpoint on port ${port} not answering after 120s"
-                break
-            fi
-        done
+    bashio::log.info "Waiting for the Wyoming router to report a ready device"
+    local attempts=0
+    until printf '{ "type": "describe" }\n' \
+        | nc -w 2 localhost "${STT_PORT}" 2>/dev/null | grep -q '"languages"'; do
+        sleep 1
+        attempts=$((attempts + 1))
+        if (( attempts > 120 )); then
+            bashio::log.warning "Router reported no ready device after 120s"
+            break
+        fi
     done
 }
 
@@ -243,44 +344,27 @@ send_discovery() {
 }
 
 # ------------------------------------------------------------------------------
-# Main loop
+# Main
 # ------------------------------------------------------------------------------
 start_adb_server
 start_status_server
+start_router
 wait_for_device
-install_apk || true
-provision_device
-setup_forwards
+sync_devices
 wait_for_endpoints
 send_discovery
 
 while true; do
     sleep "${CHECK_INTERVAL}"
 
-    # Phone disappeared or was reconnected?
-    state="$(adb devices | awk 'NR>1 && NF>=2 {print $2}' | head -n 1)"
-    if [[ "${state}" != "device" ]]; then
-        bashio::log.warning "Device state changed to '${state:-none}' - waiting for reconnect"
-        wait_for_device
-        install_apk || true
-        provision_device
-        setup_forwards
-        wait_for_endpoints
-        send_discovery
-        continue
-    fi
+    # Hot-plug: reconcile the device set (provisions new phones, drops
+    # vanished ones) without touching the other active devices.
+    sync_devices
 
-    # Forwarding lost (e.g. after adb server restart)?
-    if ! adb forward --list | grep -q "tcp:${STT_FWD}" \
-        || ! adb forward --list | grep -q "tcp:${TTS_FWD}"; then
-        bashio::log.info "Port forwardings missing - restoring"
-        setup_forwards
-    fi
-
-    # Proxy died?
-    if ! proxies_alive; then
-        bashio::log.info "Endpoint proxies missing - restarting"
-        start_proxies
+    # Router died?
+    if ! router_alive; then
+        bashio::log.info "Wyoming router missing - restarting"
+        start_router
     fi
 
     # Status page died?
