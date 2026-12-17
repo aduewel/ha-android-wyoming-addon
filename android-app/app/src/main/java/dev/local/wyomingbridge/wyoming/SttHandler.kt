@@ -470,6 +470,13 @@ class SttHandler(
             override fun onError(error: Int) {
                 listening = false
                 cancelFallbackStop()
+                if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED || error == SpeechRecognizer.ERROR_CLIENT) {
+                    try {
+                        recognizer?.destroy()
+                    } catch (_: Exception) {
+                    }
+                    recognizer = null
+                }
                 if (finalResultSent) return
                 Log.w(TAG, "[${ts()}] Recognition error: $error")
                 val target = listeningSession ?: session
