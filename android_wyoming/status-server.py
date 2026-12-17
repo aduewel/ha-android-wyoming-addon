@@ -262,6 +262,7 @@ def run_benchmark():
                 _wyoming_send(
                     s, "audio-start", {"rate": 16000, "width": 2, "channels": 1}
                 )
+                time.sleep(0.05)
                 for i in range(0, len(pcm_16k), 2048):
                     _wyoming_send(
                         s,
@@ -269,6 +270,7 @@ def run_benchmark():
                         {"rate": 16000, "width": 2, "channels": 1},
                         pcm_16k[i : i + 2048],
                     )
+                    time.sleep(0.03)
                 t_stop = time.monotonic()
                 _wyoming_send(s, "audio-stop")
                 etype, data, _ = _wyoming_read(f)
