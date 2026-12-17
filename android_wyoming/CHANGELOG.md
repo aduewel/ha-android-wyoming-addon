@@ -1,3 +1,9 @@
+## 1.3.1
+
+- **STT language list now reflects what is actually installed on-device:** the Android app's `describe` reported a hardcoded list of 12 languages regardless of the installed offline packs, so the status page and Home Assistant showed languages that would fail with `error 12/13`. The app now queries `checkRecognitionSupport` and reports only `installedOnDeviceLanguages` (cached, refreshed at startup and at most every 30 s so packs installed at runtime appear without a restart).
+- **Fix a stale-disconnect race in the STT handler:** `WyomingServer` shares one `SttHandler` across connections; a disconnecting older session no longer stops a newer session that has already taken over (its audio pipe was closed mid-stream, causing `write interrupted by close()`).
+- **Compatibility benchmark reports the Android version:** `run_benchmark()` now enriches each device with `getprop` (manufacturer, Android version, build) like the status page does, instead of showing `?`.
+
 ## 1.3.0
 
 - **USB-level device hints for any Android phone:** a phone with USB debugging disabled still enumerates on USB (MTP/charge mode) but never appears in `adb devices`. The new `usb_hint.py` detects phone-like USB devices in a vendor-independent way — MTP/PTP interface (class `06`/`01`), ADB interface (class `ff`/`42`), "android" in the USB strings, or a curated vendor list (Google, Samsung, HTC, Huawei, Honor, Motorola/Lenovo, OnePlus, Xiaomi, Oppo/Realme, Vivo, Sony, ASUS, LG) — and classifies each as `ok`, `unauthorized` (ADB interface present, prompt pending) or `no_adb_interface` (USB debugging off). The watchdog logs actionable hints on change, and the Ingress status page shows a "USB devices without ADB" warning card.

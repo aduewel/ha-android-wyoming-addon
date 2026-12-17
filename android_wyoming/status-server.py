@@ -159,6 +159,20 @@ def _parse_tts_voices(info):
     return voices
 
 
+def _device_props(serial):
+    """Read model/manufacturer/android/build via adb getprop.
+
+    Returns only the props that produced a non-empty value, so a device that
+    is momentarily unreachable keeps whatever the registry already knows.
+    """
+    props = {}
+    for key, prop in DEVICE_PROPS.items():
+        value = _adb(serial, "shell", "getprop", prop)
+        if value:
+            props[key] = value
+    return props
+
+
 def collect_hardware_details(serial):
     """Gather SoC, RAM, app memory, and Google TTS package version via adb."""
     soc = _adb(serial, "shell", "getprop", "ro.board.platform") or _adb(
@@ -438,6 +452,9 @@ def run_benchmark(serial=None):
         stt_info = _describe(device.get("stt_port") or STT_PORT)
         tts_info = _describe(device.get("tts_port") or TTS_PORT)
         enriched = dict(device)
+        # The registry only carries serial/model/ports; the compatibility
+        # report needs manufacturer + Android version, which come from adb.
+        enriched.update(_device_props(device.get("serial", "")))
         enriched["stt_languages"] = _parse_stt_languages(stt_info)
         enriched["tts_voices"] = _parse_tts_voices(tts_info)
         reports.append(_benchmark_device(enriched))
