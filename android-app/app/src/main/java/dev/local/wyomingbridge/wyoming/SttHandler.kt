@@ -455,7 +455,9 @@ class SttHandler(
                 Log.i(TAG, "[${ts()}] onPartialResults: $text")
                 if (!text.isNullOrEmpty()) {
                     lastPartialText = text
-                    session?.send(Event("transcript", JSONObject().put("text", text).put("final", false)))
+                    // Do not send a Wyoming "transcript" event on partials:
+                    // Wyoming treats the first "transcript" event as final and
+                    // immediately ends the STT session.
                     // A partial arriving after audio-stop means Soda is still
                     // decoding the tail: push the finalize deadline out so we
                     // do not cut the transcript short.
