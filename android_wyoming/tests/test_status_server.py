@@ -1,9 +1,13 @@
 import importlib.util
 import pathlib
+import sys
 import unittest
 from unittest import mock
 
 _MODULE_PATH = pathlib.Path(__file__).resolve().parents[1] / "status-server.py"
+# status-server.py imports sibling modules (usb_hint): make them importable
+# regardless of the working directory `unittest discover` runs from.
+sys.path.insert(0, str(_MODULE_PATH.parent))
 _SPEC = importlib.util.spec_from_file_location("status_server", _MODULE_PATH)
 status_server = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(status_server)
@@ -68,7 +72,8 @@ class StatusServerTest(unittest.TestCase):
              ), \
              mock.patch.object(
                  status_server, "_describe", side_effect=lambda port: DEVICES_BY_PORT.get(port)
-             ):
+             ), \
+             mock.patch.object(status_server.usb_hint, "scan", return_value=[]):
             res = status_server.collect()
 
         # Two device cards with per-device state.
@@ -100,7 +105,8 @@ class StatusServerTest(unittest.TestCase):
         with mock.patch.object(status_server, "_read_registry", return_value=[]), \
              mock.patch.object(status_server, "_read_router_state", return_value={}), \
              mock.patch.object(status_server, "_adb", return_value=""), \
-             mock.patch.object(status_server, "_describe", return_value=None):
+             mock.patch.object(status_server, "_describe", return_value=None), \
+             mock.patch.object(status_server.usb_hint, "scan", return_value=[]):
             res = status_server.collect()
 
         self.assertEqual(res["devices"], [])

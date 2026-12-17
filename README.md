@@ -154,8 +154,9 @@ USB authorization dialog, so only enable it on trusted networks.
 ### Phone not detected?
 
 A phone with **USB debugging disabled** still enumerates on USB (MTP/charge
-mode) but never appears in `adb devices`. Since 1.3.0 the add-on detects this
-at the USB level and reports it:
+mode) but never appears in `adb devices`. Since 1.3.0 the add-on detects any
+phone-like USB device (MTP/ADB interface, USB strings, or known Android
+vendor) and reports it:
 
 - **Add-on log:** `USB: <model>: USB debugging appears to be OFF - enable it
   under Settings > System > Developer options > USB debugging` (or

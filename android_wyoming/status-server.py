@@ -636,17 +636,23 @@ def render_html(status):
         if h.get("status") == "ok":
             continue
         name = h.get("product") or h.get("vendor") or h.get("usb_id") or "Android device"
-        if h.get("status") == "no_adb_interface":
-            msg = (
-                "USB debugging appears to be <b>OFF</b> — enable it under "
-                "<b>Settings → System → Developer options → USB debugging</b>, "
-                "then confirm the allow prompt on the phone."
-            )
-        else:
+        if h.get("status") == "unauthorized":
             msg = (
                 "Connected but <b>not authorized</b> — confirm the "
                 "“Allow USB debugging?” prompt on the phone "
                 "(tick “Always allow from this computer”)."
+            )
+        elif h.get("confidence") == "medium":
+            msg = (
+                "USB device in <b>MTP mode</b> is not visible via ADB — if it "
+                "is an Android phone, enable <b>USB debugging</b> under "
+                "Settings → System → Developer options."
+            )
+        else:
+            msg = (
+                "USB debugging appears to be <b>OFF</b> — enable it under "
+                "<b>Settings → System → Developer options → USB debugging</b>, "
+                "then confirm the allow prompt on the phone."
             )
         hint_rows.append(
             f'<div style="margin-top:8px"><b>{html.escape(name)}</b> '

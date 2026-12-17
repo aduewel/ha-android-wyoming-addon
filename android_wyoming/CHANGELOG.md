@@ -1,6 +1,6 @@
 ## 1.3.0
 
-- **USB-level device hints:** a phone with USB debugging disabled still enumerates on USB (MTP/charge mode) but never appears in `adb devices`. The new `usb_hint.py` scans sysfs for known Android USB vendors (Google `18d1`, Samsung, HTC, OnePlus, Xiaomi, LG, Vivo) or any device exposing an ADB interface (class `ff`/subclass `42`) and classifies each one: `ok`, `unauthorized` (ADB interface present, prompt pending) or `no_adb_interface` (USB debugging off). The watchdog logs actionable hints on change, and the Ingress status page shows a "USB devices without ADB" warning card.
+- **USB-level device hints for any Android phone:** a phone with USB debugging disabled still enumerates on USB (MTP/charge mode) but never appears in `adb devices`. The new `usb_hint.py` detects phone-like USB devices in a vendor-independent way — MTP/PTP interface (class `06`/`01`), ADB interface (class `ff`/`42`), "android" in the USB strings, or a curated vendor list (Google, Samsung, HTC, Huawei, Honor, Motorola/Lenovo, OnePlus, Xiaomi, Oppo/Realme, Vivo, Sony, ASUS, LG) — and classifies each as `ok`, `unauthorized` (ADB interface present, prompt pending) or `no_adb_interface` (USB debugging off). The watchdog logs actionable hints on change, and the Ingress status page shows a "USB devices without ADB" warning card.
 
 ## 1.2.0
 
