@@ -51,3 +51,21 @@ the git history; this list only holds what is still missing.
 - [x] Handle TTS engine re-init after connectivity changes (airplane mode
       toggling transiently fails synthesis with `-4` until the engine is
       re-bound).
+
+## Testing / CI
+
+- [ ] **Hardware E2E smoke tests (STT & TTS)** on a self-hosted runner
+      attached to a test Pixel (or parallel install on the same phone):
+  - Add a Gradle test flavor/buildType with `applicationIdSuffix ".dev"` and
+    separate Wyoming ports (e.g. `11300`/`11200` via `BuildConfig`) so the
+    test APK can run alongside the production bridge without overwriting it
+    (only avoid running concurrent STT sessions against Soda).
+  - Assert structural invariants instead of bit-exact audio diffs:
+    - **TTS:** `audio-start` (`24000 Hz`, 16-bit mono), `0` duplicate
+      `audio-chunk` payloads, non-silent peak amplitude.
+    - **STT:** stream a known 16 kHz German/English clip and verify a single
+      final `transcript` arrives only after `audio-stop` with expected
+      keywords.
+  - Security: because the repo is public, run the self-hosted runner only on
+    `push` to `main` (with `paths:` filter on `android-app/**` and
+    `android_wyoming/**`), never on untrusted `pull_request` events.
