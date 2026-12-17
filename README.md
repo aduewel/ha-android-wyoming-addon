@@ -49,6 +49,10 @@ flowchart LR
   not used at all.
 - Everything runs locally: no cloud, no API keys.
 
+<p align="center">
+  <img src="docs/images/app-status.png" alt="Wyoming Bridge Android App" width="360" />
+</p>
+
 ## Repository layout
 
 | Path | Description |
