@@ -1,3 +1,7 @@
+## 1.1.7
+
+- Add **Compatibility & Performance Benchmark** button to the Ingress status page (`status-server.py`): collects SoC/RAM/Google TTS version via ADB, benchmarks live TTS TTFB/total latency/duplicates and STT loopback latency, and generates a Markdown row + pre-filled **Submit to GitHub** issue link.
+
 ## 1.1.6
 
 - Re-initialize the Android `TextToSpeech` engine and retry once on `ERROR_SERVICE` (`-4`) or `synthesizeToFile` errors (e.g. after connectivity / airplane mode changes).

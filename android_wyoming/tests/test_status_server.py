@@ -77,6 +77,39 @@ class StatusServerTest(unittest.TestCase):
         self.assertEqual(res["stt_languages"], [])
         self.assertEqual(res["tts_voices"], [])
 
+    def test_downsample_16k_and_format_report(self):
+        # 24000 Hz -> 16000 Hz (2/3 samples)
+        pcm_24k = b"\x00\x01" * 240
+        pcm_16k = status_server._downsample_16k(pcm_24k, 24000)
+        self.assertEqual(len(pcm_16k), 160 * 2)
+
+        status = {
+            "device": {"manufacturer": "Google", "model": "Pixel 8 Pro", "android": "17"},
+            "stt_languages": ["de-DE"],
+            "tts_voices": [],
+        }
+        hw = {"soc": "gs301", "ram_gb": 12.0, "app_ram_mb": 42.5, "tts_version": "googletts-1.0"}
+        bench = {
+            "language": "de-DE",
+            "tts_ok": True,
+            "tts_ttfb_ms": 180,
+            "tts_total_ms": 320,
+            "tts_rate": 24000,
+            "tts_chunks": 12,
+            "tts_dups": 0,
+            "stt_ok": True,
+            "stt_ms": 210,
+            "stt_transcript": "Hallo",
+        }
+        rep = status_server.format_compatibility_report(status, hw, bench)
+        self.assertIn("**Google Pixel 8 Pro**", rep["markdown_row"])
+        self.assertIn("24000 Hz, 320 ms, 0 dups", rep["markdown_row"])
+        self.assertTrue(
+            rep["github_issue_url"].startswith(
+                "https://github.com/aduewel/ha-android-wyoming-addon/issues/new?"
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,30 +1,36 @@
 #!/usr/bin/env python3
 """Status page for the Android Wyoming Voice Bridge add-on.
 
-Serves a small HTML page (and a JSON endpoint) that mirrors the status screen
-of the Android app: the detected phone, the on-device STT languages and the
-installed offline TTS voices. Everything is collected live from the phone:
+Serves a small HTML page (and JSON/benchmark endpoints) that mirrors the status
+screen of the Android app: the detected phone, the on-device STT languages and
+the installed offline TTS voices. Everything is collected live from the phone:
 
 - device info via ``adb shell getprop``
 - STT languages / TTS voices via a Wyoming ``describe`` against the local
   endpoint forwards (127.0.0.1:10300 / :10200)
+- optional on-demand TTS/STT latency benchmark with pre-filled GitHub report
 
 The page is cached for a few seconds so a browser polling it does not hammer
 adb. Designed to run behind Home Assistant Ingress; it is fully self-contained
 (inline CSS/JS, no relative asset links) so it works under the ingress proxy.
 """
 
+import hashlib
 import html
 import json
+import re
 import socket
+import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 STT_PORT = 10300
 TTS_PORT = 10200
 CACHE_TTL = 8  # seconds
+REPO_ISSUES_URL = "https://github.com/aduewel/ha-android-wyoming-addon/issues/new"
 
 DEVICE_PROPS = {
     "model": "ro.product.model",
@@ -44,37 +50,248 @@ def _adb(*args):
         return ""
 
 
+def _wyoming_send(sock, etype, data=None, payload=b""):
+    d = json.dumps(data or {}).encode("utf-8")
+    meta = {"type": etype, "version": "1.0.0", "data_length": len(d)}
+    if payload:
+        meta["payload_length"] = len(payload)
+    header = (json.dumps(meta) + "\n").encode("utf-8")
+    sock.sendall(header + d + payload)
+
+
+def _wyoming_read(f):
+    line = f.readline()
+    if not line:
+        return None, {}, b""
+    head = json.loads(line.decode("utf-8"))
+    dlen = head.get("data_length", 0)
+    plen = head.get("payload_length", 0)
+    data = json.loads(f.read(dlen).decode("utf-8")) if dlen else {}
+    payload = f.read(plen) if plen else b""
+    return head.get("type"), data, payload
+
+
 def _describe(port):
     """Send a Wyoming describe frame to localhost:port and return the info."""
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
             s.settimeout(5)
-            data = b"{}"
-            header = json.dumps(
-                {
-                    "type": "describe",
-                    "version": "1.0.0",
-                    "data_length": len(data),
-                    "payload_length": 0,
-                }
-            ) + "\n"
-            s.sendall(header.encode() + data)
-            buf = b""
-            while not buf.endswith(b"\n"):
-                chunk = s.recv(1)
-                if not chunk:
-                    return None
-                buf += chunk
-            head = json.loads(buf)
-            payload = b""
-            while len(payload) < head.get("data_length", 0):
-                chunk = s.recv(head["data_length"] - len(payload))
-                if not chunk:
-                    break
-                payload += chunk
-            return json.loads(payload) if payload else None
+            f = s.makefile("rb")
+            _wyoming_send(s, "describe", {})
+            _, data, _ = _wyoming_read(f)
+            return data or None
     except Exception:
         return None
+
+
+def collect_hardware_details():
+    """Gather SoC, RAM, app memory, and Google TTS package version via adb."""
+    soc = _adb("shell", "getprop", "ro.board.platform") or _adb(
+        "shell", "getprop", "ro.hardware"
+    )
+    meminfo = _adb("shell", "cat", "/proc/meminfo")
+    ram_gb = None
+    m = re.search(r"MemTotal:\s+(\d+)\s+kB", meminfo)
+    if m:
+        ram_gb = round(int(m.group(1)) / (1024 * 1024), 1)
+
+    app_mem = _adb("shell", "dumpsys", "meminfo", "dev.local.wyomingbridge")
+    app_ram_mb = None
+    m2 = re.search(r"TOTAL PSS:\s+(\d+)", app_mem)
+    if m2:
+        app_ram_mb = round(int(m2.group(1)) / 1024, 1)
+
+    tts_pkg = _adb("shell", "dumpsys", "package", "com.google.android.tts")
+    tts_version = None
+    m3 = re.search(r"versionName=([^\s]+)", tts_pkg)
+    if m3:
+        tts_version = m3.group(1)
+
+    return {
+        "soc": soc or "?",
+        "ram_gb": ram_gb,
+        "app_ram_mb": app_ram_mb,
+        "tts_version": tts_version or "?",
+    }
+
+
+def _downsample_16k(pcm_bytes, src_rate):
+    """Resample 16-bit mono PCM from src_rate to 16000 Hz using linear interp."""
+    if not pcm_bytes or src_rate == 16000:
+        return pcm_bytes
+    n_in = len(pcm_bytes) // 2
+    if n_in < 2:
+        return pcm_bytes
+    samples = struct.unpack(f"<{n_in}h", pcm_bytes[: n_in * 2])
+    n_out = max(1, int(n_in * 16000 / src_rate))
+    ratio = (n_in - 1) / max(1, n_out - 1)
+    out = []
+    for i in range(n_out):
+        pos = i * ratio
+        idx = int(pos)
+        frac = pos - idx
+        s0 = samples[idx]
+        s1 = samples[min(idx + 1, n_in - 1)]
+        out.append(int(s0 + (s1 - s0) * frac))
+    return struct.pack(f"<{len(out)}h", *out)
+
+
+def _pick_benchmark_phrase(status):
+    langs = status.get("stt_languages") or []
+    voices = status.get("tts_voices") or []
+    if "de-DE" in langs or any(v.get("lang") == "de-DE" for v in voices):
+        return "de-DE", "Hallo, dies ist ein kurzer Leistungstest für Home Assistant."
+    if langs:
+        return langs[0], "Hello, this is a short performance test for Home Assistant."
+    return "en-US", "Hello, this is a short performance test for Home Assistant."
+
+
+def format_compatibility_report(status, hw, bench):
+    """Build a Markdown table row and pre-filled GitHub issue URL."""
+    dev = status.get("device", {})
+    model = " ".join(
+        p for p in (dev.get("manufacturer", ""), dev.get("model", "")) if p
+    ).strip() or "Unknown device"
+    android = dev.get("android", "?")
+    soc_ram = hw.get("soc", "?")
+    if hw.get("ram_gb") is not None:
+        soc_ram = f"{soc_ram} / {hw['ram_gb']} GB"
+
+    stt_str = (
+        f"Working ({bench['stt_ms']} ms)"
+        if bench.get("stt_ok")
+        else f"Failed ({bench.get('stt_error', 'error')})"
+    )
+    tts_str = (
+        f"Working ({bench['tts_rate']} Hz, {bench['tts_total_ms']} ms, {bench['tts_dups']} dups)"
+        if bench.get("tts_ok")
+        else f"Failed ({bench.get('tts_error', 'error')})"
+    )
+    notes = (
+        f"Google TTS {hw.get('tts_version', '?')}; "
+        f"TTS TTFB {bench.get('tts_ttfb_ms', '?')} ms; "
+        f"App RAM {hw.get('app_ram_mb', '?')} MB"
+    )
+    md_row = f"| **{model}** | {android} | {soc_ram} | {stt_str} | {tts_str} | {notes} |"
+
+    title = f"Compatibility report: {model} (Android {android})"
+    body = (
+        "### Compatibility & Performance Report\n\n"
+        "| Device | Android | SoC / RAM | STT (Soda) | TTS (Offline) | Notes |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        f"{md_row}\n\n"
+        "<details>\n<summary>Raw benchmark details</summary>\n\n"
+        f"- **Language:** `{bench.get('language')}`\n"
+        f"- **TTS TTFB / Total:** `{bench.get('tts_ttfb_ms')} ms` / `{bench.get('tts_total_ms')} ms`\n"
+        f"- **TTS Format / Chunks / Duplicates:** `{bench.get('tts_rate')} Hz` / `{bench.get('tts_chunks')}` / `{bench.get('tts_dups')}`\n"
+        f"- **STT Latency:** `{bench.get('stt_ms')} ms`\n"
+        f"- **STT Transcript:** `{bench.get('stt_transcript')}`\n"
+        f"- **Google TTS Package:** `{hw.get('tts_version')}`\n"
+        f"- **Bridge App PSS:** `{hw.get('app_ram_mb')} MB`\n"
+        "</details>\n"
+    )
+    issue_url = (
+        f"{REPO_ISSUES_URL}?title={urllib.parse.quote(title)}"
+        f"&body={urllib.parse.quote(body)}"
+    )
+    return {"markdown_row": md_row, "github_issue_url": issue_url}
+
+
+def run_benchmark():
+    """Run live TTS + STT loopback benchmark against local Wyoming endpoints."""
+    status = collect()
+    hw = collect_hardware_details()
+    lang, phrase = _pick_benchmark_phrase(status)
+
+    bench = {
+        "language": lang,
+        "tts_ok": False,
+        "stt_ok": False,
+        "tts_ttfb_ms": None,
+        "tts_total_ms": None,
+        "tts_rate": 24000,
+        "tts_chunks": 0,
+        "tts_dups": 0,
+        "stt_ms": None,
+        "stt_transcript": "",
+    }
+
+    pcm = bytearray()
+    try:
+        t0 = time.monotonic()
+        with socket.create_connection(("127.0.0.1", TTS_PORT), timeout=15) as s:
+            s.settimeout(15)
+            f = s.makefile("rb")
+            _wyoming_send(s, "synthesize", {"text": phrase})
+            chunks = []
+            while True:
+                etype, data, payload = _wyoming_read(f)
+                if etype is None:
+                    raise RuntimeError("EOF before audio-stop")
+                if etype == "audio-start":
+                    bench["tts_ttfb_ms"] = round((time.monotonic() - t0) * 1000)
+                    bench["tts_rate"] = data.get("rate", 24000)
+                elif etype == "audio-chunk":
+                    pcm.extend(payload)
+                    chunks.append(payload)
+                elif etype == "audio-stop":
+                    bench["tts_total_ms"] = round((time.monotonic() - t0) * 1000)
+                    bench["tts_chunks"] = len(chunks)
+                    nz = [
+                        hashlib.md5(c).hexdigest()
+                        for c in chunks
+                        if any(b != 0 for b in c)
+                    ]
+                    bench["tts_dups"] = len(nz) - len(set(nz))
+                    bench["tts_ok"] = len(pcm) > 0
+                    break
+                elif etype == "error":
+                    raise RuntimeError(data.get("text", "TTS error"))
+    except Exception as e:
+        bench["tts_error"] = str(e)
+
+    if bench["tts_ok"]:
+        try:
+            pcm_16k = _downsample_16k(bytes(pcm), bench["tts_rate"])
+            # Trailing 400 ms silence helps on-device Soda finalize promptly.
+            pcm_16k += b"\x00" * (16000 * 2 * 4 // 10)
+            with socket.create_connection(("127.0.0.1", STT_PORT), timeout=20) as s:
+                s.settimeout(20)
+                f = s.makefile("rb")
+                _wyoming_send(s, "transcribe", {"language": lang})
+                _wyoming_send(
+                    s, "audio-start", {"rate": 16000, "width": 2, "channels": 1}
+                )
+                for i in range(0, len(pcm_16k), 2048):
+                    _wyoming_send(
+                        s,
+                        "audio-chunk",
+                        {"rate": 16000, "width": 2, "channels": 1},
+                        pcm_16k[i : i + 2048],
+                    )
+                t_stop = time.monotonic()
+                _wyoming_send(s, "audio-stop")
+                etype, data, _ = _wyoming_read(f)
+                bench["stt_ms"] = round((time.monotonic() - t_stop) * 1000)
+                if etype == "transcript":
+                    bench["stt_transcript"] = data.get("text", "")
+                    bench["stt_ok"] = bool(bench["stt_transcript"])
+                elif etype == "error":
+                    raise RuntimeError(data.get("text", "STT error"))
+                else:
+                    raise RuntimeError(f"Unexpected event: {etype}")
+        except Exception as e:
+            bench["stt_error"] = str(e)
+    else:
+        bench["stt_error"] = "Skipped (TTS failed)"
+
+    report = format_compatibility_report(status, hw, bench)
+    return {
+        "device": status.get("device", {}),
+        "hardware": hw,
+        "benchmark": bench,
+        **report,
+    }
 
 
 def collect():
@@ -158,13 +375,10 @@ def render_html(status):
         extra = ""
 
     dot = "#2E7D32" if (status["stt_up"] or status["tts_up"]) else "#9E9E9E"
-    svc = []
-    svc.append(
-        f'STT :{STT_PORT} <b>{"up" if status["stt_up"] else "down"}</b>'
-    )
-    svc.append(
-        f'TTS :{TTS_PORT} <b>{"up" if status["tts_up"] else "down"}</b>'
-    )
+    svc = [
+        f'STT :{STT_PORT} <b>{"up" if status["stt_up"] else "down"}</b>',
+        f'TTS :{TTS_PORT} <b>{"up" if status["tts_up"] else "down"}</b>',
+    ]
 
     stt_chips = "".join(_chip(lang, "#1b5e20") for lang in status["stt_languages"])
     if not stt_chips:
@@ -205,6 +419,13 @@ def render_html(status):
   .lang {{ margin:8px 0; }}
   .names {{ color:#cfd3d8; font-size:13px; margin:4px 0 0 4px; }}
   .svc b {{ color:#8ab4f8; }}
+  .btn {{ background:#1a73e8; color:#fff; border:none; border-radius:8px;
+          padding:8px 14px; font-size:13px; cursor:pointer; text-decoration:none;
+          display:inline-block; margin-right:8px; }}
+  .btn.sec {{ background:#2d333b; color:#e8eaed; }}
+  .btn:disabled {{ opacity:.5; cursor:wait; }}
+  pre {{ background:#111418; padding:10px; border-radius:8px; overflow-x:auto;
+         font-size:12px; color:#cfd3d8; }}
   .foot {{ color:#9aa0a6; font-size:12px; margin-top:18px; }}
 </style>
 </head>
@@ -216,6 +437,17 @@ def render_html(status):
     <div class="svc muted" style="margin-top:8px">{' &nbsp; '.join(svc)}</div>
   </div>
   <div class="card">
+    <h2>Compatibility &amp; Performance Benchmark</h2>
+    <button id="bench-btn" class="btn" onclick="runBenchmark()">Run Benchmark</button>
+    <span id="bench-status" class="muted"></span>
+    <div id="bench-out" style="display:none; margin-top:12px;">
+      <div id="bench-summary" style="font-size:13px; line-height:1.6;"></div>
+      <pre id="bench-md"></pre>
+      <button class="btn sec" onclick="copyMd()">Copy Markdown</button>
+      <a id="gh-link" class="btn" target="_blank" rel="noopener">Submit to GitHub</a>
+    </div>
+  </div>
+  <div class="card">
     <h2>Speech-to-text languages (on device)</h2>
     <div>{stt_chips}</div>
   </div>
@@ -224,8 +456,40 @@ def render_html(status):
     {tts_html}
   </div>
   <div class="foot">Updated {html.escape(status.get("updated", ""))} ·
-    auto-refreshes every 5 s</div>
-  <script>setTimeout(() => location.reload(), 5000);</script>
+    auto-refreshes every 5 s (paused during benchmark)</div>
+  <script>
+    let reloadTimer = setTimeout(() => location.reload(), 5000);
+    async function runBenchmark() {{
+      clearTimeout(reloadTimer);
+      const btn = document.getElementById('bench-btn');
+      const st = document.getElementById('bench-status');
+      const out = document.getElementById('bench-out');
+      btn.disabled = true;
+      st.textContent = 'Running TTS + STT benchmark...';
+      try {{
+        const resp = await fetch('benchmark', {{ method: 'POST' }});
+        const data = await resp.json();
+        const b = data.benchmark;
+        const hw = data.hardware;
+        document.getElementById('bench-summary').innerHTML =
+          '<b>SoC / RAM:</b> ' + hw.soc + (hw.ram_gb ? ' / ' + hw.ram_gb + ' GB' : '') +
+          ' &nbsp;|&nbsp; <b>TTS:</b> ' + (b.tts_ok ? b.tts_total_ms + ' ms (TTFB ' + b.tts_ttfb_ms + ' ms, ' + b.tts_rate + ' Hz, ' + b.tts_dups + ' dups)' : 'Failed: ' + b.tts_error) +
+          ' &nbsp;|&nbsp; <b>STT:</b> ' + (b.stt_ok ? b.stt_ms + ' ms ("' + b.stt_transcript + '")' : 'Failed: ' + b.stt_error);
+        document.getElementById('bench-md').textContent = data.markdown_row;
+        document.getElementById('gh-link').href = data.github_issue_url;
+        out.style.display = 'block';
+        st.textContent = 'Done.';
+      }} catch (e) {{
+        st.textContent = 'Error: ' + e;
+      }} finally {{
+        btn.disabled = false;
+      }}
+    }}
+    function copyMd() {{
+      navigator.clipboard.writeText(document.getElementById('bench-md').textContent);
+      document.getElementById('bench-status').textContent = 'Copied!';
+    }}
+  </script>
 </body>
 </html>
 """
@@ -242,11 +506,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        status = get_status()
         if self.path.startswith("/status.json"):
-            self._send(json.dumps(status), "application/json")
+            self._send(json.dumps(get_status()), "application/json")
+        elif self.path.startswith("/benchmark"):
+            self._send(json.dumps(run_benchmark()), "application/json")
         else:
-            self._send(render_html(status), "text/html; charset=utf-8")
+            self._send(render_html(get_status()), "text/html; charset=utf-8")
+
+    def do_POST(self):
+        if self.path.startswith("/benchmark"):
+            self._send(json.dumps(run_benchmark()), "application/json")
+        else:
+            self.send_error(404)
 
     def log_message(self, fmt, *args):  # keep the add-on log clean
         pass
