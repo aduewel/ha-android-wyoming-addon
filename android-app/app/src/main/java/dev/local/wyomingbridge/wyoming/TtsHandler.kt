@@ -85,6 +85,7 @@ class TtsHandler(
 
     fun destroy() {
         ioExecutor.shutdown()
+        SupertonicTtsEngine.release()
         mainHandler.post {
             tts?.stop()
             tts?.shutdown()
@@ -107,22 +108,28 @@ class TtsHandler(
      */
     fun installedVoices(): List<JSONObject> {
         val engine = tts ?: return emptyList()
-        return engine.voices
-            .filter {
-                !it.isNetworkConnectionRequired &&
-                    !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) &&
-                    !VoiceNaming.isLegacyAlias(it)
-            }
-            .sortedWith(compareBy({ it.locale.toLanguageTag() }, { -it.quality }))
-            .map { voice ->
-                JSONObject()
-                    .put("name", voice.name)
-                    .put("description", VoiceNaming.description(voice))
-                    .put("languages", JSONArray(listOf(voice.locale.toLanguageTag())))
-                    .put("quality", voice.quality)
-                    .put("latency", voice.latency)
-                    .put("installed", true)
-            }
+        val googleVoices =
+            engine.voices
+                .filter {
+                    !it.isNetworkConnectionRequired &&
+                        !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) &&
+                        !VoiceNaming.isLegacyAlias(it)
+                }
+                .sortedWith(compareBy({ it.locale.toLanguageTag() }, { -it.quality }))
+                .map { voice ->
+                    JSONObject()
+                        .put("name", voice.name)
+                        .put("description", VoiceNaming.description(voice))
+                        .put("languages", JSONArray(listOf(voice.locale.toLanguageTag())))
+                        .put("quality", voice.quality)
+                        .put("latency", voice.latency)
+                        .put("installed", true)
+                }
+        return if (SupertonicTtsEngine.isAvailable(context)) {
+            googleVoices + SupertonicTtsEngine.buildVoiceEntries()
+        } else {
+            googleVoices
+        }
     }
 
     private fun synthesize(
@@ -131,6 +138,11 @@ class TtsHandler(
         session: WyomingServer.Session,
         retried: Boolean = false,
     ) {
+        if (SupertonicTtsEngine.isSupertonicVoice(voiceName)) {
+            ioExecutor.execute { SupertonicTtsEngine.synthesize(context, text, voiceName, session) }
+            return
+        }
+        val cleanText = SupertonicTtsEngine.stripExpressionTags(text)
         mainHandler.post {
             val engine = tts
             if (engine == null || !ready) {
@@ -197,7 +209,7 @@ class TtsHandler(
                     }
                 },
             )
-            val queued = engine.synthesizeToFile(text, null, file, utteranceId)
+            val queued = engine.synthesizeToFile(cleanText, null, file, utteranceId)
             if (queued != TextToSpeech.SUCCESS) {
                 file.delete()
                 if (!retried) {

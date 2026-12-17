@@ -84,6 +84,7 @@ to check the USB connection and provisioning state.
 | `default_language` | string | `de-DE` | Preferred STT/TTS language passed to the app |
 | `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone |
 | `expose_adb_port` | bool | `false` | Also expose the ADB server on port 5037 |
+| `enable_supertonic` | bool | `false` | Download & push Supertonic 3 INT8 (~122 MB, 10 voices, 31 langs) to the phone |
 
 ## Notes
 

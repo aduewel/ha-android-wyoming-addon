@@ -253,6 +253,40 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 }
 
 # ------------------------------------------------------------------------------
+# Optional Supertonic 3 INT8 TTS model provisioning (~122 MB, cached in /data).
+# ------------------------------------------------------------------------------
+SUPERTONIC_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+SUPERTONIC_ARCHIVE="/data/supertonic-3.tar.bz2"
+
+sync_supertonic() {
+    local serial="$1"
+    if bashio::config.true 'enable_supertonic'; then
+        if [[ ! -s "${SUPERTONIC_ARCHIVE}" ]]; then
+            bashio::log.info "Downloading Supertonic 3 INT8 model (~122 MB) into /data"
+            if ! python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" \
+                "${SUPERTONIC_URL}" "${SUPERTONIC_ARCHIVE}.tmp"; then
+                rm -f "${SUPERTONIC_ARCHIVE}.tmp"
+                bashio::log.error "Failed to download Supertonic 3 model"
+                return 1
+            fi
+            mv "${SUPERTONIC_ARCHIVE}.tmp" "${SUPERTONIC_ARCHIVE}"
+        fi
+        if ! adb -s "${serial}" shell "run-as ${PACKAGE} test -f files/supertonic/duration_predictor.int8.onnx" >/dev/null 2>&1; then
+            bashio::log.info "Installing Supertonic 3 model on ${serial}"
+            adb -s "${serial}" push "${SUPERTONIC_ARCHIVE}" /data/local/tmp/supertonic.tar.bz2 >/dev/null \
+                && adb -s "${serial}" shell "run-as ${PACKAGE} sh -c 'mkdir -p files/supertonic && tar -xjf /data/local/tmp/supertonic.tar.bz2 -C files/supertonic --strip-components=1'" \
+                || bashio::log.error "Failed to extract Supertonic 3 model on ${serial}"
+            adb -s "${serial}" shell rm -f /data/local/tmp/supertonic.tar.bz2 >/dev/null 2>&1 || true
+        fi
+    else
+        if adb -s "${serial}" shell "run-as ${PACKAGE} test -d files/supertonic" >/dev/null 2>&1; then
+            bashio::log.info "Removing Supertonic 3 model from ${serial} (enable_supertonic=false)"
+            adb -s "${serial}" shell "run-as ${PACKAGE} rm -rf files/supertonic" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+# ------------------------------------------------------------------------------
 # Reconcile the known device set with `adb devices`:
 # - new device: assign ports, install APK, forward, start service
 # - vanished device: drop from the registry (other devices keep running)
@@ -270,6 +304,7 @@ sync_devices() {
             DEV_TTS[$serial]="${tts}"
             DEV_MODEL[$serial]="$(adb -s "${serial}" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
             install_apk "${serial}" || true
+            sync_supertonic "${serial}" || true
             setup_forwards "${serial}" "${stt}" "${tts}"
             provision_device "${serial}"
         else
