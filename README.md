@@ -1,5 +1,8 @@
 # Android Wyoming Voice Bridge
 
+[![Build](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/builder.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/builder.yaml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Turn a spare Android phone (Pixel 6–10 and other Android 13+ devices) into a
 low-power, fully local **speech coprocessor (STT & TTS)** for Home Assistant
 via the [Wyoming protocol](https://github.com/OHF-Voice/wyoming) — connected
@@ -9,19 +12,28 @@ over USB.
 Home Assistant hosts (Raspberry Pi, mini PCs) and keeps the GPU VRAM of a
 separate LLM server free for local language models.
 
-[![Open your Home Assistant instance and show the add-on repository with this repository's URL pre-filled.](https://my.home-assistant.io/badges/supervisor_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_addon_repository/?repository=https%3A%2F%2Fgithub.com%2Faduewel%2Fha-android-wyoming-addon)
+[![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Faduewel%2Fha-android-wyoming-addon)
 
 ## How it works
 
-```text
-Home Assistant (HAOS / Supervisor)
-  └── Add-on "android_wyoming"  ── USB/ADB ──  Android phone
-        ├── adb watchdog + auto-provisioning      (run.sh)
-        ├── adb forward tcp:10300 (STT)
-        └── adb forward tcp:10200 (TTS)
-                                                  └── Wyoming Bridge App (Kotlin)
-                                                        ├── TCP server 10300 → SpeechRecognizer (on-device)
-                                                        └── TCP server 10200 → TextToSpeech (offline neural voices)
+```mermaid
+flowchart LR
+    HA["Home Assistant\n(Assist / Wyoming)"]
+
+    subgraph Addon["Supervisor Add-on (android_wyoming)"]
+        Proxies["socat Proxies\n10300 (STT) · 10200 (TTS)"]
+        Watchdog["ADB Watchdog & Status\n(run.sh · Ingress :9000)"]
+    end
+
+    subgraph Phone["Android Phone (USB / ADB)"]
+        STT["Wyoming STT (:10300)\nOn-device SpeechRecognizer"]
+        TTS["Wyoming TTS (:10200)\nOffline Neural TextToSpeech"]
+    end
+
+    HA <-->|"TCP 10300 / 10200"| Proxies
+    Proxies <-->|"adb forward"| STT
+    Proxies <-->|"adb forward"| TTS
+    Watchdog -.->|"Provisioning & Keepalive"| Phone
 ```
 
 - The **add-on** keeps the USB connection alive (persistent ADB keys in
