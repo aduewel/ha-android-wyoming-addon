@@ -212,9 +212,9 @@ provision_device() {
 setup_forwards() {
     local serial="$1" stt="$2" tts="$3"
     bashio::log.info "Setting up adb port forwardings for ${serial} (stt ${stt} / tts ${tts})"
-    adb -s "${serial}" forward "tcp:${stt}" "tcp:${STT_PORT}" \
+    adb -s "${serial}" forward "tcp:${stt}" "tcp:${STT_PORT}" >/dev/null \
         || bashio::log.error "Forward for STT port ${STT_PORT} failed on ${serial}"
-    adb -s "${serial}" forward "tcp:${tts}" "tcp:${TTS_PORT}" \
+    adb -s "${serial}" forward "tcp:${tts}" "tcp:${TTS_PORT}" >/dev/null \
         || bashio::log.error "Forward for TTS port ${TTS_PORT} failed on ${serial}"
 }
 

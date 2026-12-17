@@ -53,7 +53,7 @@ ATTRIBUTION = {
 
 
 def log(msg):
-    print(f"[wyoming-router] {msg}", flush=True)
+    print(f"[{time.strftime('%H:%M:%S')}] [wyoming-router] {msg}", flush=True)
 
 
 # ------------------------------------------------------------------------------
