@@ -202,6 +202,42 @@ class StatusServerTest(unittest.TestCase):
             )
         )
 
+    def test_collect_device_telemetry_and_card(self):
+        tel_map = {
+            ("AAA", "shell", "dumpsys", "package", "dev.local.wyomingbridge"): "versionCode=10 minSdk=33\nversionName=1.3.2",
+            ("AAA", "shell", "dumpsys", "battery"): "USB powered: true\nlevel: 80\ntemperature: 256",
+            ("AAA", "shell", "settings", "get", "secure", "charge_optimization_mode"): "2",
+            ("AAA", "shell", "settings", "get", "global", "airplane_mode_on"): "1",
+            ("AAA", "shell", "ip", "route", "show", "default"): "",
+            ("AAA", "shell", "cat", "/proc/loadavg"): "0.42 0.31 0.25 1/400 1234",
+            ("AAA", "shell", "cat", "/proc/meminfo"): "MemTotal:       12582912 kB\nMemAvailable:    6291456 kB",
+            ("AAA", "shell", "dumpsys", "meminfo", "dev.local.wyomingbridge"): "TOTAL PSS:   46080",
+        }
+        with mock.patch.object(
+            status_server, "_adb", side_effect=lambda serial, *args: tel_map.get((serial, *args), "")
+        ):
+            tel = status_server.collect_device_telemetry("AAA")
+
+        self.assertEqual(tel["apk_version"], "1.3.2 (10)")
+        self.assertEqual(tel["battery_level"], 80)
+        self.assertEqual(tel["battery_power"], "USB")
+        self.assertEqual(tel["battery_temp_c"], 25.6)
+        self.assertTrue(tel["charge_limit_80"])
+        self.assertTrue(tel["airplane_mode"])
+        self.assertEqual(tel["network"], "Offline")
+        self.assertEqual(tel["cpu_load"], "0.42")
+        self.assertEqual(tel["ram_used_gb"], 6.0)
+        self.assertEqual(tel["ram_total_gb"], 12.0)
+        self.assertEqual(tel["app_ram_mb"], 45.0)
+
+        card = status_server._device_card({"serial": "AAA", "model": "Pixel 8 Pro", "android": "17", "telemetry": tel})
+        self.assertIn("APK 1.3.2 (10)", card)
+        self.assertIn("Battery 80% (USB, 25.6°C, 80% limit)", card)
+        self.assertIn("Airplane on", card)
+        self.assertIn("Net Offline", card)
+        self.assertIn("Load 0.42", card)
+        self.assertIn("RAM 6.0/12.0 GB (App 45.0 MB)", card)
+
 
 if __name__ == "__main__":
     unittest.main()

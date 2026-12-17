@@ -204,6 +204,73 @@ def collect_hardware_details(serial):
     }
 
 
+def collect_device_telemetry(serial):
+    """Gather APK version, battery, airplane mode, network, CPU load, and RAM."""
+    pkg = _adb(serial, "shell", "dumpsys", "package", "dev.local.wyomingbridge")
+    vn = re.search(r"versionName=([^\s]+)", pkg)
+    vc = re.search(r"versionCode=(\d+)", pkg)
+    if vn and vc:
+        apk_version = f"{vn.group(1)} ({vc.group(1)})"
+    elif vn:
+        apk_version = vn.group(1)
+    else:
+        apk_version = "?"
+
+    bat = _adb(serial, "shell", "dumpsys", "battery")
+    lvl = re.search(r"level:\s*(\d+)", bat)
+    temp = re.search(r"temperature:\s*(\d+)", bat)
+    usb = re.search(r"USB powered:\s*(true|false)", bat)
+    ac = re.search(r"AC powered:\s*(true|false)", bat)
+    charge_opt = _adb(serial, "shell", "settings", "get", "secure", "charge_optimization_mode")
+    power_src = "USB" if (usb and usb.group(1) == "true") else ("AC" if (ac and ac.group(1) == "true") else "Battery")
+    battery_level = int(lvl.group(1)) if lvl else None
+    battery_temp_c = round(int(temp.group(1)) / 10.0, 1) if temp else None
+
+    airplane_raw = _adb(serial, "shell", "settings", "get", "global", "airplane_mode_on")
+    airplane_mode = airplane_raw == "1"
+
+    routes = _adb(serial, "shell", "ip", "route", "show", "default")
+    if not routes:
+        network = "Offline"
+    elif "wlan" in routes:
+        network = "Wi-Fi"
+    elif "rmnet" in routes or "ccmni" in routes:
+        network = "Mobile"
+    else:
+        network = "Connected"
+
+    load_raw = _adb(serial, "shell", "cat", "/proc/loadavg")
+    cpu_load = load_raw.split()[0] if load_raw else "?"
+
+    meminfo = _adb(serial, "shell", "cat", "/proc/meminfo")
+    mt = re.search(r"MemTotal:\s+(\d+)\s+kB", meminfo)
+    ma = re.search(r"MemAvailable:\s+(\d+)\s+kB", meminfo)
+    ram_total_gb = round(int(mt.group(1)) / (1024 * 1024), 1) if mt else None
+    ram_used_gb = (
+        round((int(mt.group(1)) - int(ma.group(1))) / (1024 * 1024), 1)
+        if (mt and ma)
+        else None
+    )
+
+    app_mem = _adb(serial, "shell", "dumpsys", "meminfo", "dev.local.wyomingbridge")
+    m_pss = re.search(r"TOTAL PSS:\s+(\d+)", app_mem)
+    app_ram_mb = round(int(m_pss.group(1)) / 1024, 1) if m_pss else None
+
+    return {
+        "apk_version": apk_version,
+        "battery_level": battery_level,
+        "battery_power": power_src,
+        "battery_temp_c": battery_temp_c,
+        "charge_limit_80": charge_opt == "2",
+        "airplane_mode": airplane_mode,
+        "network": network,
+        "cpu_load": cpu_load,
+        "ram_used_gb": ram_used_gb,
+        "ram_total_gb": ram_total_gb,
+        "app_ram_mb": app_ram_mb,
+    }
+
+
 def _downsample_16k(pcm_bytes, src_rate):
     """Resample 16-bit mono PCM from src_rate to 16000 Hz using linear interp."""
     if not pcm_bytes or src_rate == 16000:
@@ -515,6 +582,7 @@ def collect():
 
         for key, prop in DEVICE_PROPS.items():
             dev_status[key] = _adb(serial, "shell", "getprop", prop)
+        dev_status["telemetry"] = collect_device_telemetry(serial)
 
         stt_info = _describe(entry.get("stt_port") or STT_PORT)
         if stt_info:
@@ -612,11 +680,41 @@ def _device_card(dev):
         )
     tts_html = "".join(tts_blocks) or '<span class="muted">none installed</span>'
 
+    tel = dev.get("telemetry", {})
+    tel_parts = []
+    if tel.get("apk_version"):
+        tel_parts.append(f'APK {html.escape(str(tel["apk_version"]))}')
+    if tel.get("battery_level") is not None:
+        bat_s = f'Battery {tel["battery_level"]}% ({html.escape(str(tel.get("battery_power", "?")))}'
+        if tel.get("battery_temp_c") is not None:
+            bat_s += f', {tel["battery_temp_c"]}°C'
+        if tel.get("charge_limit_80"):
+            bat_s += ', 80% limit'
+        bat_s += ')'
+        tel_parts.append(bat_s)
+    if "airplane_mode" in tel:
+        tel_parts.append(f'Airplane {"on" if tel["airplane_mode"] else "off"}')
+    if tel.get("network"):
+        tel_parts.append(f'Net {html.escape(str(tel["network"]))}')
+    if tel.get("cpu_load") and tel["cpu_load"] != "?":
+        tel_parts.append(f'Load {html.escape(str(tel["cpu_load"]))}')
+    if tel.get("ram_used_gb") is not None and tel.get("ram_total_gb") is not None:
+        ram_s = f'RAM {tel["ram_used_gb"]}/{tel["ram_total_gb"]} GB'
+        if tel.get("app_ram_mb") is not None:
+            ram_s += f' (App {tel["app_ram_mb"]} MB)'
+        tel_parts.append(ram_s)
+    tel_html = (
+        f'<div class="muted" style="margin-top:4px">{" · ".join(tel_parts)}</div>'
+        if tel_parts
+        else ""
+    )
+
     return f"""
   <div class="card">
     <h2>Device {state_chip}</h2>
     <div><b>{html.escape(model)}</b> <span class="muted">(Android {html.escape(str(android))})</span></div>
     <div class="muted" style="margin-top:4px">Serial {serial} · STT :{dev.get("stt_port")} · TTS :{dev.get("tts_port")}</div>
+    {tel_html}
     <div class="svc" style="margin-top:8px">{up_chip}</div>
     {busy_detail}
     <div style="margin-top:10px"><b class="muted" style="font-size:12px">STT LANGUAGES</b><div style="margin-top:4px">{stt_chips}</div></div>

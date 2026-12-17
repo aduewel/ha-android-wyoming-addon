@@ -1,3 +1,9 @@
+## 1.3.2
+
+- Fix `ModelManager.checkSupport` running off the main thread (`SpeechRecognizer` main-thread requirement).
+- Track `listeningSession` in `SttHandler` so `describe`-only probe connections cannot steal `session` or abort an active STT stream on disconnect.
+- Log the installed bridge APK version per device in `run.sh` and display APK version, battery, airplane mode, network state, CPU load, and RAM usage on the Ingress status page (`status-server.py`).
+
 ## 1.3.1
 
 - **STT language list now reflects what is actually installed on-device:** the Android app's `describe` reported a hardcoded list of 12 languages regardless of the installed offline packs, so the status page and Home Assistant showed languages that would fail with `error 12/13`. The app now queries `checkRecognitionSupport` and reports only `installedOnDeviceLanguages` (cached, refreshed at startup and at most every 30 s so packs installed at runtime appear without a restart).
