@@ -72,11 +72,22 @@ class TtsHandler(
         }
     }
 
-    /** Offline voices currently installed on the device. */
+    /** Offline voices currently installed on the device.
+     *
+     * Google TTS reports every supported language as available via
+     * [TextToSpeech.isLanguageAvailable] and even sets
+     * [Voice.isNetworkConnectionRequired] to false, so those alone do not
+     * tell whether the offline data is actually on the device. The reliable
+     * signal is the [Voice.features] set containing
+     * [TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED] ("notInstalled").
+     */
     fun installedVoices(): List<JSONObject> {
         val engine = tts ?: return emptyList()
         return engine.voices
-            .filter { !it.isNetworkConnectionRequired }
+            .filter {
+                !it.isNetworkConnectionRequired &&
+                    !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+            }
             .map { voice ->
                 JSONObject()
                     .put("name", voice.name)
