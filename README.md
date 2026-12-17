@@ -76,7 +76,6 @@ flowchart LR
 
 ### Recommended phone settings
 
-- Screen lock: *None* (for unattended reboots)
 - Battery: enable the 80 % charge limit where available (Pixel 8+)
 - The add-on whitelists the app from Doze automatically.
 
