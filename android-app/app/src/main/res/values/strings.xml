@@ -21,6 +21,8 @@
     <string name="tts_not_ready">TTS engine: starting…</string>
     <string name="tts_no_voices">TTS engine ready — no offline voices installed</string>
     <string name="tts_summary">%1$d offline voices in %2$d languages</string>
+    <string name="tts_manage">Install / manage voices</string>
+    <string name="tts_no_manage_ui">No voice install UI on this device</string>
     <string name="channel_name">Voice bridge</string>
     <string name="channel_description">Keeps the Wyoming STT/TTS servers alive</string>
     <string name="notification_title">Wyoming Voice Bridge</string>

@@ -80,6 +80,23 @@ class MainActivity : Activity() {
 
         installButton.setOnClickListener { installSelectedLanguage() }
 
+        // TTS voice packs are managed by the TTS engine, not by this app:
+        // hand over to the engine's own install UI (Google TTS shows an
+        // "Add a language" screen).
+        findViewById<Button>(R.id.ttsManageButton).setOnClickListener {
+            try {
+                startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+            } catch (e: android.content.ActivityNotFoundException) {
+                try {
+                    startActivity(Intent("android.settings.TTS_SETTINGS"))
+                } catch (e2: android.content.ActivityNotFoundException) {
+                    android.widget.Toast
+                        .makeText(this, R.string.tts_no_manage_ui, android.widget.Toast.LENGTH_LONG)
+                        .show()
+                }
+            }
+        }
+
         initTtsStatus()
     }
 
