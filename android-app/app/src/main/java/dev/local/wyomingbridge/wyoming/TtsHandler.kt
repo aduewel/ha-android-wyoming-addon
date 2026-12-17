@@ -88,10 +88,13 @@ class TtsHandler(
                 !it.isNetworkConnectionRequired &&
                     !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
             }
+            .sortedWith(compareBy({ it.locale.toLanguageTag() }, { -it.quality }))
             .map { voice ->
                 JSONObject()
                     .put("name", voice.name)
                     .put("languages", JSONArray(listOf(voice.locale.toLanguageTag())))
+                    .put("quality", voice.quality)
+                    .put("latency", voice.latency)
                     .put("installed", true)
             }
     }
@@ -104,7 +107,15 @@ class TtsHandler(
                 return@post
             }
             if (voiceName.isNotEmpty()) {
-                engine.voices.firstOrNull { it.name == voiceName }?.let { engine.voice = it }
+                val target = engine.voices.firstOrNull { it.name == voiceName }
+                if (target != null) {
+                    val res = engine.setVoice(target)
+                    if (res != TextToSpeech.SUCCESS) {
+                        Log.w(TAG, "setVoice($voiceName) returned $res")
+                    }
+                } else {
+                    Log.w(TAG, "Voice not found on engine: $voiceName")
+                }
             }
             val file = File.createTempFile("wyoming-tts", ".wav", context.cacheDir)
             val utteranceId = "wyoming-${System.nanoTime()}"

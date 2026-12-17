@@ -205,21 +205,11 @@ class MainActivity : Activity() {
         // offline data from engine-only support.
         val total = engine.voices.size
         val notInstalledCount = engine.voices.count { it.features.contains(notInstalled) }
-        android.util.Log.i("TtsDiag", "voices=$total installed=${installed.size} notInstalled=$notInstalledCount")
-        installed.forEach {
-            android.util.Log.i(
-                "TtsDiag",
-                "INSTALLED name=${it.name} locale=${it.locale.toLanguageTag()} " +
-                    "network=${it.isNetworkConnectionRequired} features=${it.features}",
-            )
-        }
-        engine.voices.filter { it.features.contains(notInstalled) }.take(3).forEach {
-            android.util.Log.i(
-                "TtsDiag",
-                "NOT-INSTALLED name=${it.name} locale=${it.locale.toLanguageTag()} " +
-                    "network=${it.isNetworkConnectionRequired} features=${it.features}",
-            )
-        }
+        android.util.Log.i(
+            "TtsDiag",
+            "voices=$total installed=${installed.size} notInstalled=$notInstalledCount " +
+                "installedLangs=${langs.joinToString()}",
+        )
 
         ttsStatusText.text =
             if (langs.isEmpty()) {
