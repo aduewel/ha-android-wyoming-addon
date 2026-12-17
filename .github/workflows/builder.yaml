@@ -25,7 +25,7 @@ jobs:
     name: Build Android APK
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-java@v4
         with:
@@ -56,7 +56,7 @@ jobs:
       tags: ${{ steps.tags.outputs.tags }}
       version: ${{ steps.tags.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Get build matrix
         id: matrix
@@ -98,7 +98,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.init.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v4
         with:
