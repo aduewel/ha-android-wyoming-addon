@@ -2,6 +2,7 @@
 
 [![Build](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/builder.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/builder.yaml)
 [![Tests](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/tests.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/tests.yaml)
+[![Coverage](https://img.shields.io/badge/Coverage-JaCoCo%20%2B%20coverage.py-informational)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/tests.yaml)
 [![CodeQL](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/codeql.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/codeql.yaml)
 [![Dependency Review](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/dependency-review.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/dependency-review.yaml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
