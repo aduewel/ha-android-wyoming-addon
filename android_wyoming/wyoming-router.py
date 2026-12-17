@@ -144,14 +144,26 @@ class Device:
         with self.lock:
             return (self.stt_busy if kind == "stt" else self.tts_busy) > 0
 
-    def inc(self, kind):
+    def try_acquire(self, kind):
+        """Atomically claim the device for one session.
+
+        Returns True when the device was idle and is now marked busy, False
+        when it already serves a session of that kind. The check-and-increment
+        happens under ``dev.lock`` in a single step, so two concurrent requests
+        can never acquire the same device simultaneously.
+        """
         with self.lock:
             if kind == "stt":
+                if self.stt_busy > 0:
+                    return False
                 self.stt_busy += 1
-            else:
-                self.tts_busy += 1
+                return True
+            if self.tts_busy > 0:
+                return False
+            self.tts_busy += 1
+            return True
 
-    def dec(self, kind):
+    def release(self, kind):
         with self.lock:
             if kind == "stt":
                 self.stt_busy = max(0, self.stt_busy - 1)
@@ -281,10 +293,15 @@ class Router:
         languages = set()
         voices = {}
         for dev in devices:
-            languages.update(dev.stt_languages)
-            for v in dev.tts_voices:
-                if v["name"]:
-                    voices.setdefault(v["name"], v)
+            # Only advertise capabilities of devices that are currently
+            # healthy; stale entries of a disconnected/crashed phone would
+            # otherwise keep routing sessions into a dead endpoint.
+            if dev.healthy_stt:
+                languages.update(dev.stt_languages)
+            if dev.healthy_tts:
+                for v in dev.tts_voices:
+                    if v["name"]:
+                        voices.setdefault(v["name"], v)
         info = {}
         if languages:
             info["asr"] = [
@@ -355,37 +372,72 @@ class Router:
         result.sort(key=lambda pair: -pair[0])
         return [dev for _, dev in result]
 
-    def _wait_idle(self, dev, kind, timeout):
+    def _wait_acquire(self, dev, kind, timeout):
+        """Poll ``try_acquire`` until it succeeds or the timeout expires."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if not dev.busy(kind):
+            if dev.try_acquire(kind):
                 return True
             self._stop.wait(POLL_INTERVAL)
-        return not dev.busy(kind)
+        return dev.try_acquire(kind)
 
-    def pick_device(self, kind, language=None, voice=None):
-        """Return an idle eligible device, waiting briefly if all are busy.
+    def acquire_device(self, kind, language=None, voice=None):
+        """Pick an idle, capability-matched device and connect to it.
 
-        Devices are tried best-match-first. A device that is busy is waited on
-        (up to ``QUEUE_TIMEOUT``) only when no other eligible device is idle.
+        Single selection path shared by the live session handler and the
+        tests. Returns ``(device, backend)`` or ``(None, None)`` when no
+        device is available. The device is acquired atomically
+        (``try_acquire``) and stays acquired for the caller's session; it is
+        released on connect failures before failing over.
+
+        - best capability match first;
+        - idle devices are tried first;
+        - if every matching device is busy, sessions queue briefly on the
+          best match (up to ``QUEUE_TIMEOUT``);
+        - an unreachable backend triggers failover to the next candidate.
         """
         candidates = self.eligible(kind, language, voice)
         if not candidates:
-            return None
-        idle = [d for d in candidates if not d.busy(kind)]
-        if idle:
-            return idle[0]
-        # All matching devices are busy: queue on the best one.
-        if self._wait_idle(candidates[0], kind, QUEUE_TIMEOUT):
-            return candidates[0]
-        return None
+            return None, None
+
+        # Phase 1: try every idle candidate (best match first).
+        for candidate in [d for d in candidates if not d.busy(kind)]:
+            if not candidate.try_acquire(kind):
+                continue  # lost the race against a concurrent request
+            backend = self.connect_backend(candidate, kind)
+            if backend is None:
+                candidate.release(kind)
+                log(f"Device {candidate.serial} unreachable - failing over")
+                continue
+            return candidate, backend
+
+        # Phase 2: all matching devices busy (or lost races): queue briefly.
+        for candidate in candidates:
+            if not self._wait_acquire(candidate, kind, QUEUE_TIMEOUT):
+                continue
+            backend = self.connect_backend(candidate, kind)
+            if backend is None:
+                candidate.release(kind)
+                log(f"Device {candidate.serial} unreachable - failing over")
+                continue
+            return candidate, backend
+
+        return None, None
 
     def connect_backend(self, dev, kind):
         port = dev.stt_port if kind == "stt" else dev.tts_port
         try:
-            return self.connect("127.0.0.1", port, CONNECT_TIMEOUT)
+            backend = self.connect("127.0.0.1", port, CONNECT_TIMEOUT)
         except OSError:
             return None
+        # CONNECT_TIMEOUT applies to the TCP connect only: clear it so long
+        # STT/TTS sessions (which can stream for many seconds without
+        # partials) are not aborted by a per-recv timeout mid-stream.
+        try:
+            backend.settimeout(None)
+        except (OSError, AttributeError):
+            pass
+        return backend
 
     # -- session handling --------------------------------------------------------
     def handle_client(self, client):
@@ -424,23 +476,10 @@ class Router:
         for dev in self.eligible(kind, language, voice):
             self._ensure_fresh(dev, kind)
 
-        # Prefer idle devices (best capability match first); if all matching
-        # devices are busy, queue briefly. Fail over on connect errors.
-        candidates = self.eligible(kind, language, voice)
-        idle = [d for d in candidates if not d.busy(kind)]
-        queue = idle if idle else candidates
-        backend = None
-        dev = None
-        for candidate in queue:
-            if not idle and not self._wait_idle(candidate, kind, QUEUE_TIMEOUT):
-                continue
-            backend = self.connect_backend(candidate, kind)
-            if backend is None:
-                log(f"Device {candidate.serial} unreachable - failing over")
-                continue
-            dev = candidate
-            break
-
+        # Single selection path: idle-preferred, atomic acquire, brief
+        # queuing when all matching devices are busy, failover on connect
+        # errors. The returned device stays acquired for this session.
+        dev, backend = self.acquire_device(kind, language, voice)
         if dev is None or backend is None:
             send_frame(
                 client,
@@ -449,7 +488,6 @@ class Router:
             )
             return
 
-        dev.inc(kind)
         self.write_state()
         log(f"Routing {kind} session ({language or voice or 'default'}) to {dev.serial}")
         try:
@@ -464,7 +502,7 @@ class Router:
             self._pump_backend(backend, client)
             upstream.join(timeout=30)
         finally:
-            dev.dec(kind)
+            dev.release(kind)
             self.write_state()
             for sock in (backend, client):
                 try:
@@ -530,10 +568,24 @@ class Router:
 
     # -- background threads -------------------------------------------------------
     def maintenance_loop(self):
+        # Poll the registry file's mtime every second so a hot-plugged phone
+        # is picked up immediately, while capability re-probing stays at
+        # CAPABILITY_TTL (describe probes are comparatively expensive).
+        last_mtime = None
+        last_refresh = 0.0
         while not self._stop.is_set():
-            self.load_registry()
-            self.refresh_all()
-            self._stop.wait(CAPABILITY_TTL)
+            try:
+                mtime = os.path.getmtime(self.registry_path)
+            except OSError:
+                mtime = None
+            if mtime != last_mtime:
+                last_mtime = mtime
+                self.load_registry()
+            now = time.monotonic()
+            if now - last_refresh >= CAPABILITY_TTL:
+                last_refresh = now
+                self.refresh_all()
+            self._stop.wait(1.0)
 
     def serve(self, stt_port=STT_PORT, tts_port=TTS_PORT):
         servers = []
