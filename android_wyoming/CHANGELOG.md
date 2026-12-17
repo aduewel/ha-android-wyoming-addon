@@ -1,3 +1,10 @@
+## 1.3.3
+
+- Add in-app STT/TTS performance & resource statistics (`BridgeStats`, UI card with PSS/heap/CPU) (#47).
+- Replace full-page 5 s `location.reload()` on the Ingress status page with flicker-free `fetch('status.json')` polling (#48).
+- Add Google TTS gender labels (`VoiceNaming`) and `▶` voice preview buttons in both the Android app and the Ingress status page (`/tts-preview`) (#49).
+- Fix `gh release create --repo` in `builder.yaml` so tag releases publish cleanly.
+
 ## 1.3.2
 
 - Fix `ModelManager.checkSupport` running off the main thread (`SpeechRecognizer` main-thread requirement).
