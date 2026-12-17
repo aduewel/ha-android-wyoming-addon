@@ -51,9 +51,6 @@ the git history; this list only holds what is still missing.
 
 ## App / robustness
 
-- [ ] Investigate the device microphone returning digital silence
-      (peak = 0) on the Pixel 8 Pro; irrelevant for the audio-injection
-      path used by the add-on, but needed if the mic is ever used directly.
 - [ ] Handle TTS engine re-init after connectivity changes (airplane mode
       toggling transiently fails synthesis with `-4` until the engine is
       re-bound).
