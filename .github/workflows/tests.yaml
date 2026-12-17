@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   unit-tests:
     name: Unit Tests
@@ -28,6 +32,10 @@ jobs:
           fi
           echo "python=$(echo "$FILES" | grep -qE '^(android_wyoming/|\.github/workflows/tests\.yaml|all)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "android=$(echo "$FILES" | grep -qE '^(android-app/|\.github/workflows/tests\.yaml|all)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Run shellcheck on add-on scripts
+        if: steps.changes.outputs.python == 'true'
+        run: shellcheck android_wyoming/run.sh
 
       - name: Run Python unit tests with coverage
         if: steps.changes.outputs.python == 'true'
@@ -53,7 +61,7 @@ jobs:
       - name: Run Android unit tests with JaCoCo
         if: steps.changes.outputs.android == 'true'
         working-directory: android-app
-        run: ./gradlew jacocoTestReport --no-daemon --stacktrace
+        run: ./gradlew lintDebug jacocoTestReport --no-daemon --stacktrace
 
       - name: Publish Android coverage summary
         if: steps.changes.outputs.android == 'true'

@@ -255,6 +255,12 @@ class SttHandler(
      * captures sound independent of the recognizer.
      */
     fun micProbe(durationMs: Int = 3000) {
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "MicProbe: RECORD_AUDIO permission not granted")
+            return
+        }
         Log.i(TAG, "MicProbe: recording ${durationMs}ms from microphone")
         Thread {
             try {
