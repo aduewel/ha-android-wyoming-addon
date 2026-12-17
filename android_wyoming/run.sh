@@ -76,10 +76,24 @@ install_apk() {
         return 0
     fi
     bashio::log.info "Installing bridge APK on the phone"
-    if adb install -r "${APK_PATH}"; then
+    local out rc
+    out="$(adb install -r "${APK_PATH}" 2>&1)"
+    rc=$?
+    # Signature mismatch (e.g. the phone has a build signed with a different
+    # debug keystore than the one bundled here). -r cannot replace across
+    # signatures, so drop the old package and install fresh. This wipes the
+    # app data (voice packs, settings); a stable committed debug keystore
+    # keeps routine updates signature-compatible so this rarely triggers.
+    if [[ ${rc} -ne 0 ]] && grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" <<<"${out}"; then
+        bashio::log.warning "Signature mismatch - reinstalling ${PACKAGE} from scratch"
+        adb uninstall "${PACKAGE}" >/dev/null 2>&1
+        out="$(adb install "${APK_PATH}" 2>&1)"
+        rc=$?
+    fi
+    if [[ ${rc} -eq 0 ]]; then
         bashio::log.info "Bridge APK installed"
     else
-        bashio::log.error "APK installation failed"
+        bashio::log.error "APK installation failed: ${out}"
         return 1
     fi
 }
