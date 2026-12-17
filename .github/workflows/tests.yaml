@@ -15,25 +15,33 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed paths
+        id: changes
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            FILES=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          else
+            FILES=$(git diff --name-only HEAD~1..HEAD 2>/dev/null || echo "all")
+          fi
+          echo "python=$(echo "$FILES" | grep -qE '^(android_wyoming/|\.github/workflows/tests\.yaml|all)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "android=$(echo "$FILES" | grep -qE '^(android-app/|\.github/workflows/tests\.yaml|all)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Run Python unit tests
+        if: steps.changes.outputs.python == 'true'
+        run: python3 -m unittest discover -s android_wyoming/tests -v
 
       - uses: actions/setup-java@v6
+        if: steps.changes.outputs.android == 'true'
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Cache Gradle packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android-app/**/*.gradle*', 'android-app/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      - name: Run Python unit tests
-        run: python3 -m unittest discover -s android_wyoming/tests -v
+          cache: gradle
+          cache-dependency-path: android-app/**/*.gradle*
 
       - name: Run Android unit tests
+        if: steps.changes.outputs.android == 'true'
         working-directory: android-app
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
