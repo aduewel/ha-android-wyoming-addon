@@ -74,6 +74,19 @@ flowchart LR
    both under *Settings → Devices & services*, then use them in your Assist
    voice pipeline.
 
+### Installing offline STT & TTS language packs
+
+Because everything runs locally (and the phone can stay in airplane mode), you
+need to download the offline speech packs on the phone once while it has
+internet access:
+
+- **STT (Speech-to-text):** Open the **Wyoming Bridge** app on the phone and
+  tap **Install language packs** (or go to *Android Settings → System →
+  Languages → Speech → On-device speech recognition*).
+- **TTS (Text-to-speech):** Tap **Install / manage voices** in the app (or go
+  to *Android Settings → Accessibility / System → Text-to-speech output →
+  Google Speech Recognition & Synthesis → Install voice data*).
+
 ### Recommended phone settings
 
 - Battery: enable the 80 % charge limit where available (Pixel 8+)
