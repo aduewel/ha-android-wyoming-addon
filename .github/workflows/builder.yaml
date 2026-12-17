@@ -172,6 +172,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
+            --repo "${{ github.repository }}" \
             "android-wyoming-bridge-${GITHUB_REF_NAME}.apk" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes
