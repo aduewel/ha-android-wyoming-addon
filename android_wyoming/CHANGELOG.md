@@ -1,3 +1,8 @@
+## 1.1.5
+
+- Security/network: disable host port publishing for `10300` (STT) and `10200` (TTS) by default (`null` in `config.yaml`). Home Assistant Core continues to use the internal container network, while host ports can still be enabled in the add-on's Network settings for debugging.
+- Document `10300`/`10200` host ports and `5037` (`expose_adb_port`) as debug options.
+
 ## 1.1.4
 
 - Fix STT premature termination: do not emit Wyoming `transcript` events on `onPartialResults` (Home Assistant treats the first `transcript` event as final and aborts the stream).

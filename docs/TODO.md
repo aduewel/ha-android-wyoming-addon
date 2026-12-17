@@ -45,9 +45,6 @@ the git history; this list only holds what is still missing.
       server runs with `-a` so a dev host can reach the phone with
       `adb -H <ha-host> -P 5037` while the phone runs in airplane mode at
       the HA machine. Verified: remote `adb devices` + `shell getprop`.
-- [ ] Note: `adb forward` binds to loopback only, so the add-on exposes the
-      endpoints through socat proxies on 0.0.0.0 (internal forward ports
-      25300/25200). Keep this in mind when changing the port layout.
 
 ## App / robustness
 
