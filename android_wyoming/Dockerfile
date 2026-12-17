@@ -3,10 +3,12 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:trixie-2026.11.1
 FROM ${BUILD_FROM}
 
-# adb (Android Debug Bridge client) + netcat for the health check
+# adb (Android Debug Bridge client), socat for the endpoint proxies and
+# netcat for the health check
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         adb \
+        socat \
         netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 

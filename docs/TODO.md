@@ -24,13 +24,19 @@ the git history; this list only holds what is still missing.
 
 ## Add-on packaging
 
-- [ ] Ship the APK inside the add-on image (`android_wyoming/`): copy
-      `bridge.apk` into the Docker image and install it on first start via
-      the adb side-channel.
-- [ ] Multi-arch GHCR build (the image itself is arch-independent; the APK
-      is arm64-v8a only) and publish via the existing CI.
+- [x] Ship the APK inside the add-on image (`android_wyoming/`): CI builds
+      the APK and places it as `bridge.apk` into the build context; the
+      watchdog installs/updates it on the phone. Verified with a local
+      `docker run --privileged` smoke test against a real Pixel: device
+      detect → APK install → foreground service → adb forwards → Wyoming
+      describe answers on both endpoints, healthcheck green.
+- [x] Multi-arch GHCR build: `ghcr.io/aduewel/android-wyoming:dev` carries
+      an amd64+arm64 manifest (HA builder matrix in CI).
 - [ ] Live end-to-end test of the HA Assist pipeline (STT → intent → TTS)
       against the add-on, including the Wyoming discovery.
+- [ ] Note: `adb forward` binds to loopback only, so the add-on exposes the
+      endpoints through socat proxies on 0.0.0.0 (internal forward ports
+      25300/25200). Keep this in mind when changing the port layout.
 
 ## App / robustness
 

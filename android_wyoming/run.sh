@@ -20,6 +20,10 @@ readonly SERVICE="${PACKAGE}/.BridgeService"
 readonly APK_PATH="/app/bridge.apk"
 readonly STT_PORT=10300
 readonly TTS_PORT=10200
+# Internal adb-forward ports: adb forward binds to loopback only, so the
+# public endpoints are socat proxies on 0.0.0.0 forwarding to these.
+readonly STT_FWD=25300
+readonly TTS_FWD=25200
 readonly CHECK_INTERVAL=5
 
 # ADB keys (adbkey/adbkey.pub) live in the persistent /data volume.
@@ -87,11 +91,19 @@ provision_device() {
     adb shell dumpsys deviceidle whitelist "+${PACKAGE}" || true
 
     bashio::log.info "Starting bridge foreground service"
+    # adb shell drops empty arguments, so only pass the language extra when
+    # the option actually has a value (the app falls back to its default).
+    local lang
+    lang="$(bashio::config 'default_language' || true)"
+    local lang_args=()
+    if [[ -n "${lang}" ]]; then
+        lang_args=(--es language "${lang}")
+    fi
     adb shell am start-foreground-service \
         -n "${SERVICE}" \
         --ei stt_port "${STT_PORT}" \
         --ei tts_port "${TTS_PORT}" \
-        --es language "$(bashio::config 'default_language')" \
+        "${lang_args[@]}" \
         || bashio::log.error "Could not start ${SERVICE}"
 }
 
@@ -100,31 +112,57 @@ provision_device() {
 # ------------------------------------------------------------------------------
 setup_forwards() {
     bashio::log.info "Setting up adb port forwardings"
-    adb forward "tcp:${STT_PORT}" "tcp:${STT_PORT}" \
+    adb forward "tcp:${STT_FWD}" "tcp:${STT_PORT}" \
         || bashio::log.error "Forward for STT port ${STT_PORT} failed"
-    adb forward "tcp:${TTS_PORT}" "tcp:${TTS_PORT}" \
+    adb forward "tcp:${TTS_FWD}" "tcp:${TTS_PORT}" \
         || bashio::log.error "Forward for TTS port ${TTS_PORT} failed"
+    start_proxies
+}
+
+# ------------------------------------------------------------------------------
+# Expose the loopback-only adb forwards on all interfaces so Home Assistant
+# can reach the endpoints (the add-on container has its own network namespace).
+# ------------------------------------------------------------------------------
+stt_proxy_pid=""
+tts_proxy_pid=""
+
+start_proxies() {
+    # base-debian has no procps, so track the proxy PIDs ourselves.
+    [[ -n "${stt_proxy_pid}" ]] && kill "${stt_proxy_pid}" 2>/dev/null
+    [[ -n "${tts_proxy_pid}" ]] && kill "${tts_proxy_pid}" 2>/dev/null
+    socat "TCP-LISTEN:${STT_PORT},fork,bind=0.0.0.0" "TCP:127.0.0.1:${STT_FWD}" &
+    stt_proxy_pid=$!
+    socat "TCP-LISTEN:${TTS_PORT},fork,bind=0.0.0.0" "TCP:127.0.0.1:${TTS_FWD}" &
+    tts_proxy_pid=$!
+    bashio::log.info "Endpoint proxies listening on 0.0.0.0:${STT_PORT} and :${TTS_PORT}"
+}
+
+proxies_alive() {
+    [[ -n "${stt_proxy_pid}" ]] && kill -0 "${stt_proxy_pid}" 2>/dev/null \
+        && [[ -n "${tts_proxy_pid}" ]] && kill -0 "${tts_proxy_pid}" 2>/dev/null
 }
 
 # ------------------------------------------------------------------------------
 # Wait until both endpoints answer a Wyoming describe request, then announce
 # them to Home Assistant via Supervisor discovery (one message per endpoint).
+# A plain TCP connect is not enough: the adb forward listener accepts even
+# when the bridge service on the phone is down, so probe with a real describe
+# frame and require an info response.
 # ------------------------------------------------------------------------------
 wait_for_endpoints() {
     local port
     for port in "${STT_PORT}" "${TTS_PORT}"; do
         bashio::log.info "Waiting for endpoint on port ${port}"
         local attempts=0
-        until (exec 3<>"/dev/tcp/localhost/${port}") 2>/dev/null; do
+        until printf '{ "type": "describe" }\n' \
+            | nc -w 2 "localhost" "${port}" 2>/dev/null | grep -q '"type"'; do
             sleep 1
             attempts=$((attempts + 1))
             if (( attempts > 120 )); then
-                bashio::log.warning "Endpoint on port ${port} not reachable after 120s"
+                bashio::log.warning "Endpoint on port ${port} not answering after 120s"
                 break
             fi
         done
-        exec 3>&- 2>/dev/null || true
-        exec 3<&- 2>/dev/null || true
     done
 }
 
@@ -171,9 +209,15 @@ while true; do
     fi
 
     # Forwarding lost (e.g. after adb server restart)?
-    if ! adb forward --list | grep -q "tcp:${STT_PORT}" \
-        || ! adb forward --list | grep -q "tcp:${TTS_PORT}"; then
+    if ! adb forward --list | grep -q "tcp:${STT_FWD}" \
+        || ! adb forward --list | grep -q "tcp:${TTS_FWD}"; then
         bashio::log.info "Port forwardings missing - restoring"
         setup_forwards
+    fi
+
+    # Proxy died?
+    if ! proxies_alive; then
+        bashio::log.info "Endpoint proxies missing - restarting"
+        start_proxies
     fi
 done
