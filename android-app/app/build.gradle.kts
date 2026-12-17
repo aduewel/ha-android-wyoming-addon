@@ -13,8 +13,8 @@ android {
         applicationId = "dev.local.wyomingbridge"
         minSdk = 33
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.3.3"
+        versionCode = 12
+        versionName = "1.3.4"
         ndk {
             // Single ABI is enough: the phone acts as a coprocessor.
             abiFilters += "arm64-v8a"
