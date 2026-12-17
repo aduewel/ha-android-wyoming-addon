@@ -55,8 +55,11 @@ flowchart LR
 | --- | --- |
 | `android-app/` | Kotlin app (single APK, `arm64-v8a`, minSdk 33) |
 | `android_wyoming/` | Home Assistant Supervisor add-on |
+| `docs/COMPATIBILITY.md` | Tested devices & performance feedback |
 | `docs/SPECIFICATION.md` | Architecture & project specification |
 | `.github/workflows/builder.yaml` | Multi-arch image build (amd64 + aarch64) → GHCR |
+
+> **Device feedback welcome:** We are very interested in real-world STT/TTS performance on different Android devices. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) to share your results.
 
 ## Installation
 
