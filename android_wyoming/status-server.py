@@ -140,7 +140,7 @@ def _pick_benchmark_phrase(status):
     langs = status.get("stt_languages") or []
     voices = status.get("tts_voices") or []
     if "de-DE" in langs or any(v.get("lang") == "de-DE" for v in voices):
-        return "de-DE", "Hallo, dies ist ein kurzer Leistungstest für Home Assistant."
+        return "de-DE", "Hallo, das ist ein Test der deutschen Sprachausgabe."
     if langs:
         return langs[0], "Hello, this is a short performance test for Home Assistant."
     return "en-US", "Hello, this is a short performance test for Home Assistant."
@@ -267,7 +267,7 @@ def run_benchmark():
                 _wyoming_send(
                     s, "audio-start", {"rate": 16000, "width": 2, "channels": 1}
                 )
-                time.sleep(0.05)
+                time.sleep(0.2)
                 for i in range(0, len(pcm_16k), 2048):
                     _wyoming_send(
                         s,

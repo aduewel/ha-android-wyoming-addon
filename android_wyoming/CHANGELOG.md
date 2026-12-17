@@ -1,3 +1,7 @@
+## 1.1.10
+
+- Fix STT benchmark phrase and `audio-start` settle delay (`200 ms`) in `status-server.py` (verified 3/3 locally against Pixel 8 Pro).
+
 ## 1.1.9
 
 - Fix STT benchmark in `status-server.py`: add 250 ms leading / 1000 ms trailing silence and stream at 1x real-time (`64 ms` per 2048-byte chunk) so Soda's VAD locks onto the speech reliably.
