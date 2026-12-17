@@ -20,6 +20,8 @@ Related issue: [#26](https://github.com/aduewel/ha-android-wyoming-addon/issues/
 | **Kokoro-82M INT8** (`nnapi`, 4 threads) | 109 MB (+51 MB voices) | `2264 ms` | `5994 ms` (cold `6004 ms`, TTFB `8508 ms`) | `5.47 s` | `1.095` | `~558 MB` |
 | **Piper Thorsten Medium INT8** (`cpu`, 4 threads) | 18 MB | `1355 ms` | **`620–654 ms`** (cold `2053 ms`) | `3.10–3.25 s` | **`0.200–0.206`** | `~163 MB` |
 | **Piper Thorsten Medium INT8** (`nnapi`, 4 threads) | 18 MB | `1797 ms` | Native crash | — | — | — |
+| **Kokoro-82M LiteRT** (`tasks-audio` 1.4.0, `kokoro_int8_gpu_fp16.litertlm`, `CPU`) | 281 MB | **`123 ms`** | `3829 ms` (cold `4428 ms`) | `7.38 s` | **`0.519`** | `~501 MB` |
+| **Kokoro-82M LiteRT** (`tasks-audio` 1.4.0, `GPU` / Tensor G5 `NPU`) | 281–298 MB | `82 ms` (NPU) | Failed (`Failed to compile model` / `Failed to allocate tensors`) | — | — | — |
 
 ### Thread Count Comparison (Piper Thorsten Medium INT8, CPU, 3 warm runs each, ~3.0–3.25 s audio)
 
@@ -47,3 +49,19 @@ Related issue: [#26](https://github.com/aduewel/ha-android-wyoming-addon/issues/
    - For an Apache-2.0 app, Piper VITS + a permissive German lexicon/G2P frontend (MIT/Apache-2.0) avoids GPL dependencies while keeping `~0.20` RTF.
 4. **Google TTS remains the best default:**
    - `~400–500 ms` TTFB, `~50 MB` PSS, zero APK/model size overhead, and multi-language out of the box. Piper VITS (Thorsten) is the strongest candidate if an optional unified offline voice is desired later.
+5. **LiteRT Kokoro-82M (`litert-community/Kokoro-82M` via MediaPipe `tasks-audio` 1.4.0):**
+   - **2x faster than ONNX Kokoro on CPU:** `RTF 0.519` (`3829 ms` for `7.38 s` audio; `123 ms` init; `~501 MB` PSS) with zero GPL dependencies (`espeak-ng` is not needed).
+   - **Language limitation:** Kokoro v1.0 `.litertlm` supports 9 languages (EN-US, EN-GB, ES, FR, HI, IT, JA, PT-BR, ZH), **no German** yet.
+   - **Delegate caveat on Pixel 10 (`tasks-audio` 1.4.0):** `Delegate.GPU` failed to compile the graph and the Tensor G5 `.litertlm` bundle failed tensor allocation in `TtsVocoderCalculator`; `Delegate.CPU` ran cleanly.
+
+---
+
+## 3. Sample Audio Recordings (Public Domain)
+
+Generated on Pixel 10 Pro XL using *The North Wind and the Sun* / *Der Nordwind und die Sonne* (Aesop's Fable, Public Domain, ~31–38 s):
+
+| File | Language | Engine / Voice | Audio Length | Synthesis Time | RTF |
+|---|---|---|---|---|---|
+| [`en_north_wind_kokoro_litert.ogg`](samples/en_north_wind_kokoro_litert.ogg) | `en-US` | LiteRT Kokoro-82M (`af_heart`, CPU) | `37.1 s` | `20.79 s` | `0.559` |
+| [`en_north_wind_google_tts.ogg`](samples/en_north_wind_google_tts.ogg) | `en-US` | Google TTS (`en-us-x-sfg-local`) | `30.9 s` | `1.56 s` | `0.051` |
+| [`de_nordwind_google_tts.ogg`](samples/de_nordwind_google_tts.ogg) | `de-DE` | Google TTS (`de-de-x-deb-local`) | `38.4 s` | `2.00 s` | `0.052` |
