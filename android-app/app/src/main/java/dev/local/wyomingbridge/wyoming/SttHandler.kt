@@ -438,6 +438,10 @@ class SttHandler(
                         ?.firstOrNull()
                         ?.trim()
                         .orEmpty()
+                        // Soda frequently delivers an empty final result for
+                        // EXTRA_AUDIO_SOURCE streams even though partials were
+                        // streamed — fall back to the last partial.
+                        .ifEmpty { lastPartialText.orEmpty() }
                 Log.i(TAG, "[${ts()}] onResults: $text")
                 session?.send(Event("transcript", JSONObject().put("text", text)))
             }
