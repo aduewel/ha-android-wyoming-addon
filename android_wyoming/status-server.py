@@ -253,8 +253,13 @@ def run_benchmark():
     if bench["tts_ok"]:
         try:
             pcm_16k = _downsample_16k(bytes(pcm), bench["tts_rate"])
-            # Trailing 400 ms silence helps on-device Soda finalize promptly.
-            pcm_16k += b"\x00" * (16000 * 2 * 4 // 10)
+            # Pad 250 ms leading + 1000 ms trailing silence and stream at 1x
+            # real-time (64 ms per 2048-byte chunk) so Soda's VAD locks cleanly.
+            pcm_16k = (
+                (b"\x00" * (16000 * 2 * 25 // 100))
+                + pcm_16k
+                + (b"\x00" * (16000 * 2))
+            )
             with socket.create_connection(("127.0.0.1", STT_PORT), timeout=20) as s:
                 s.settimeout(20)
                 f = s.makefile("rb")
@@ -270,7 +275,7 @@ def run_benchmark():
                         {"rate": 16000, "width": 2, "channels": 1},
                         pcm_16k[i : i + 2048],
                     )
-                    time.sleep(0.03)
+                    time.sleep(0.064)
                 t_stop = time.monotonic()
                 _wyoming_send(s, "audio-stop")
                 etype, data, _ = _wyoming_read(f)
