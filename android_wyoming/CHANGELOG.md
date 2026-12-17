@@ -1,3 +1,7 @@
+## 1.1.11
+
+- Run the Ingress compatibility benchmark automatically across all installed STT/TTS languages (skipping languages whose offline STT pack is not installed on-device) and summarize per-language latencies in the report.
+
 ## 1.1.10
 
 - Fix STT benchmark phrase and `audio-start` settle delay (`200 ms`) in `status-server.py` (verified 3/3 locally against Pixel 8 Pro).
