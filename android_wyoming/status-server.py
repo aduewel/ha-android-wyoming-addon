@@ -108,10 +108,16 @@ def collect():
         status["tts_up"] = True
         for tts in tts_info.get("tts", []) or []:
             for voice in tts.get("voices", []) or []:
+                if not voice.get("installed", True):
+                    continue
+                langs = voice.get("languages") or []
+                lang = langs[0] if langs else (voice.get("lang") or "?")
                 status["tts_voices"].append(
                     {
-                        "name": voice.get("name", "?"),
-                        "lang": voice.get("lang") or voice.get("language") or "?",
+                        # Prefer the human-readable description over the
+                        # internal voice name.
+                        "name": voice.get("description") or voice.get("name", "?"),
+                        "lang": lang,
                         "quality": voice.get("quality", 0),
                     }
                 )
