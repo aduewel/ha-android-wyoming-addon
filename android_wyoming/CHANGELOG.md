@@ -1,3 +1,7 @@
+## 1.1.8
+
+- Fix STT benchmark in `status-server.py`: pace `audio-chunk` streaming (`30 ms` per 2048-byte chunk after a `50 ms` `audio-start` settle) instead of bursting all audio in `<1 ms`, preventing `Recognition error 5`.
+
 ## 1.1.7
 
 - Add **Compatibility & Performance Benchmark** button to the Ingress status page (`status-server.py`): collects SoC/RAM/Google TTS version via ADB, benchmarks live TTS TTFB/total latency/duplicates and STT loopback latency, and generates a Markdown row + pre-filled **Submit to GitHub** issue link.
