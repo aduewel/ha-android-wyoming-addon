@@ -158,17 +158,20 @@ class TtsHandler(
             }
             val file = File.createTempFile("wyoming-tts", ".wav", context.cacheDir)
             val utteranceId = "wyoming-${System.nanoTime()}"
+            val synthStartNs = System.nanoTime()
             engine.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
 
                     override fun onDone(utteranceId: String?) {
-                        ioExecutor.execute { streamWav(file, session) }
+                        val synthDoneNs = System.nanoTime()
+                        ioExecutor.execute { streamWav(file, session, synthStartNs, synthDoneNs) }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         file.delete()
+                        BridgeStats.recordTtsError()
                         session.send(Event("error", JSONObject().put("text", "Synthesis failed")))
                     }
 
@@ -179,12 +182,14 @@ class TtsHandler(
                             reinitTts(
                                 onReady = { synthesize(text, voiceName, session, retried = true) },
                                 onFailed = {
+                                    BridgeStats.recordTtsError()
                                     session.send(
                                         Event("error", JSONObject().put("text", "Synthesis failed: $errorCode").put("code", errorCode.toString())),
                                     )
                                 },
                             )
                         } else {
+                            BridgeStats.recordTtsError()
                             session.send(
                                 Event("error", JSONObject().put("text", "Synthesis failed: $errorCode").put("code", errorCode.toString())),
                             )
@@ -199,20 +204,37 @@ class TtsHandler(
                     Log.w(TAG, "synthesizeToFile returned $queued; re-initializing TTS and retrying")
                     reinitTts(
                         onReady = { synthesize(text, voiceName, session, retried = true) },
-                        onFailed = { session.send(Event("error", JSONObject().put("text", "Synthesis failed: $queued"))) },
+                        onFailed = {
+                            BridgeStats.recordTtsError()
+                            session.send(Event("error", JSONObject().put("text", "Synthesis failed: $queued")))
+                        },
                     )
                 } else {
+                    BridgeStats.recordTtsError()
                     session.send(Event("error", JSONObject().put("text", "Synthesis failed: $queued")))
                 }
             }
         }
     }
 
-    private fun streamWav(file: File, session: WyomingServer.Session) {
+    private fun streamWav(
+        file: File,
+        session: WyomingServer.Session,
+        synthStartNs: Long,
+        synthDoneNs: Long,
+    ) {
         try {
+            val streamStartNs = System.nanoTime()
             val fmt = WavStreamer.stream(file, session)
+            val doneNs = System.nanoTime()
+            BridgeStats.recordTtsSuccess(
+                synthMs = (synthDoneNs - synthStartNs) / 1_000_000,
+                streamMs = (doneNs - streamStartNs) / 1_000_000,
+                totalMs = (doneNs - synthStartNs) / 1_000_000,
+            )
             Log.d(TAG, "Streamed ${file.name}: ${fmt.rate} Hz, ${fmt.width * 8}-bit, ${fmt.channels} ch")
         } catch (e: Exception) {
+            BridgeStats.recordTtsError()
             Log.e(TAG, "Failed to stream WAV", e)
             try {
                 session.send(Event("error", JSONObject().put("text", "Failed to stream audio: ${e.message}")))

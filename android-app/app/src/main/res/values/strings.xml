@@ -27,4 +27,5 @@
     <string name="channel_description">Keeps the Wyoming STT/TTS servers alive</string>
     <string name="notification_title">Wyoming Voice Bridge</string>
     <string name="notification_text">STT on port %1$d · TTS on port %2$d</string>
+    <string name="section_stats">Performance &amp; resources</string>
 </resources>

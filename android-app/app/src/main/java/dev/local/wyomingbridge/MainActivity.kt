@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Debug
+import android.os.Process
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.view.View
@@ -15,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import dev.local.wyomingbridge.model.ModelManager
+import dev.local.wyomingbridge.wyoming.BridgeStats
 import dev.local.wyomingbridge.wyoming.VoiceNaming
 
 /**
@@ -27,6 +30,7 @@ import dev.local.wyomingbridge.wyoming.VoiceNaming
 class MainActivity : Activity() {
 
     private lateinit var serviceStatusText: TextView
+    private lateinit var statsText: TextView
     private lateinit var statusDot: View
     private lateinit var sttLanguageChips: LinearLayout
     private lateinit var installStatusText: TextView
@@ -56,6 +60,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         serviceStatusText = findViewById(R.id.serviceStatusText)
+        statsText = findViewById(R.id.statsText)
         statusDot = findViewById(R.id.statusDot)
         sttLanguageChips = findViewById(R.id.sttLanguageChips)
         installStatusText = findViewById(R.id.installStatusText)
@@ -136,6 +141,12 @@ class MainActivity : Activity() {
             statusDot.backgroundTintList = ColorStateList.valueOf(gray)
             serviceStatusText.setTextColor(gray)
         }
+        val rt = Runtime.getRuntime()
+        val heapUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val heapMaxMb = rt.maxMemory() / (1024L * 1024L)
+        val pssMb = Debug.getPss() / 1024L
+        val cpuMs = Process.getElapsedCpuTime()
+        statsText.text = BridgeStats.formatSummary(heapUsedMb, heapMaxMb, pssMb, cpuMs)
     }
 
     /** Per-server status line: name, port, listening state and client count. */
