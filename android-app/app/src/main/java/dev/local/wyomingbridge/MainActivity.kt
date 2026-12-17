@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import dev.local.wyomingbridge.model.ModelManager
+import dev.local.wyomingbridge.wyoming.VoiceNaming
 
 /**
  * Status screen: shows whether the STT/TTS bridge service is running, lists
@@ -242,7 +243,9 @@ class MainActivity : Activity() {
         val notInstalled = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
         val installed =
             engine.voices.filter {
-                !it.isNetworkConnectionRequired && !it.features.contains(notInstalled)
+                !it.isNetworkConnectionRequired &&
+                    !it.features.contains(notInstalled) &&
+                    !VoiceNaming.isLegacyAlias(it)
             }
         val langs = installed.map { it.locale.toLanguageTag() }.distinct().sorted()
 
@@ -304,7 +307,9 @@ class MainActivity : Activity() {
             ttsVoiceList.addView(chip)
             val names =
                 secondaryLabel(
-                    list.sortedByDescending { it.quality }.joinToString(", ") { it.name },
+                    list.sortedByDescending { it.quality }.joinToString(", ") {
+                        VoiceNaming.description(it)
+                    },
                 )
             val namesLp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

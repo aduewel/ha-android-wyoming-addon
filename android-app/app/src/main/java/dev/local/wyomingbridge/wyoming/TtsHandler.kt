@@ -79,19 +79,25 @@ class TtsHandler(
      * [Voice.isNetworkConnectionRequired] to false, so those alone do not
      * tell whether the offline data is actually on the device. The reliable
      * signal is the [Voice.features] set containing
-     * [TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED] ("notInstalled").
+     * [TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED] ("notInstalled"). The
+     * legacy `xx-XX-language` alias voices are hidden as well: they only
+     * point at one of the neural `-local` voices and clutter the Home
+     * Assistant picker. Each entry carries a readable [VoiceNaming]
+     * description while `name` stays the exact engine ID.
      */
     fun installedVoices(): List<JSONObject> {
         val engine = tts ?: return emptyList()
         return engine.voices
             .filter {
                 !it.isNetworkConnectionRequired &&
-                    !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+                    !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) &&
+                    !VoiceNaming.isLegacyAlias(it)
             }
             .sortedWith(compareBy({ it.locale.toLanguageTag() }, { -it.quality }))
             .map { voice ->
                 JSONObject()
                     .put("name", voice.name)
+                    .put("description", VoiceNaming.description(voice))
                     .put("languages", JSONArray(listOf(voice.locale.toLanguageTag())))
                     .put("quality", voice.quality)
                     .put("latency", voice.latency)
