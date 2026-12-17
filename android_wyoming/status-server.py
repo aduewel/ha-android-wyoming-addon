@@ -355,7 +355,8 @@ def run_benchmark():
         )
         voice_id = _pick_voice_for_lang(tts_voices, lang)
         res = _benchmark_one(lang, phrase, voice_id)
-        if "not installed" in res.get("stt_error", ""):
+        stt_err = res.get("stt_error", "")
+        if "not installed" in stt_err or "error 12" in stt_err or "error 13" in stt_err:
             continue
         results.append(res)
 

@@ -1,3 +1,7 @@
+## 1.1.12
+
+- Skip unsupported STT languages (`Recognition error 12` / `ERROR_LANGUAGE_NOT_SUPPORTED`, e.g. `pt-PT`) in the multi-language benchmark alongside uninstalled packs (`error 13`).
+
 ## 1.1.11
 
 - Run the Ingress compatibility benchmark automatically across all installed STT/TTS languages (skipping languages whose offline STT pack is not installed on-device) and summarize per-language latencies in the report.
