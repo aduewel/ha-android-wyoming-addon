@@ -10,7 +10,7 @@
     <string name="stop_service">Stop</string>
     <string name="install_language">Install</string>
     <string name="service_stopped">Stopped</string>
-    <string name="service_running">Running · STT :%1$d · TTS :%2$d</string>
+    <string name="service_running">Running · %1$s · %2$s</string>
     <string name="installed_languages">Installed: %1$s</string>
     <string name="no_languages_installed">No on-device languages installed yet</string>
     <string name="installing">Installing %1$s…</string>

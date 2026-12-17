@@ -73,6 +73,8 @@ class BridgeService : Service() {
             ttsHandler = tts
             sttServer = WyomingServer(sttPort, "stt", stt).also { it.start() }
             ttsServer = WyomingServer(ttsPort, "tts", tts).also { it.start() }
+            Companion.sttServer = sttServer
+            Companion.ttsServer = ttsServer
             Log.i(TAG, "Bridge started: stt=$sttPort tts=$ttsPort language=$language")
         }
         return START_STICKY
@@ -99,6 +101,8 @@ class BridgeService : Service() {
         ttsServer = null
         sttHandler = null
         ttsHandler = null
+        Companion.sttServer = null
+        Companion.ttsServer = null
         Log.i(TAG, "Bridge stopped")
         super.onDestroy()
     }
@@ -174,6 +178,15 @@ class BridgeService : Service() {
 
         @Volatile
         var ttsPort = DEFAULT_TTS_PORT
+            private set
+
+        /** Live server instances, for the per-server status UI. */
+        @Volatile
+        var sttServer: WyomingServer? = null
+            private set
+
+        @Volatile
+        var ttsServer: WyomingServer? = null
             private set
 
         private const val CHANNEL_ID = "bridge"

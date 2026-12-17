@@ -33,6 +33,16 @@ class WyomingServer(
 
     @Volatile private var running = false
 
+    /** True once the server socket is bound and accepting. */
+    @Volatile
+    var listening = false
+        private set
+
+    private val clientConnections = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Number of clients currently connected to this server. */
+    val clientCount: Int get() = clientConnections.get()
+
     fun start() {
         if (running) return
         running = true
@@ -42,6 +52,7 @@ class WyomingServer(
                     val socket =
                         ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
                     serverSocket = socket
+                    listening = true
                     Log.i(TAG, "Wyoming $name server listening on 127.0.0.1:$port")
                     while (running) {
                         val client = socket.accept()
@@ -57,6 +68,7 @@ class WyomingServer(
 
     fun stop() {
         running = false
+        listening = false
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -64,6 +76,7 @@ class WyomingServer(
     }
 
     private fun handleClient(client: Socket) {
+        clientConnections.incrementAndGet()
         val input = BufferedInputStream(client.getInputStream())
         val output = client.getOutputStream()
         // Socket writes happen off the calling thread: recognition callbacks
@@ -90,6 +103,7 @@ class WyomingServer(
         } catch (e: Exception) {
             Log.d(TAG, "Wyoming $name client disconnected: ${e.message}")
         } finally {
+            clientConnections.decrementAndGet()
             handler.onDisconnect(session)
             writeExecutor.shutdown()
             try {

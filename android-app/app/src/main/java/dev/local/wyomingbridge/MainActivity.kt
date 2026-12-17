@@ -36,6 +36,17 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Polls the service state so the status never goes stale. */
+    private val statusPoll =
+        object : Runnable {
+            override fun run() {
+                refreshServiceStatus()
+                handler.postDelayed(this, 2000)
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -72,6 +83,12 @@ class MainActivity : Activity() {
         super.onResume()
         refreshServiceStatus()
         refreshLanguages()
+        handler.post(statusPoll)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(statusPoll)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -85,8 +102,8 @@ class MainActivity : Activity() {
             serviceStatusText.text =
                 getString(
                     R.string.service_running,
-                    BridgeService.sttPort,
-                    BridgeService.ttsPort,
+                    describeServer("STT", BridgeService.sttPort, BridgeService.sttServer),
+                    describeServer("TTS", BridgeService.ttsPort, BridgeService.ttsServer),
                 )
             val green = Color.parseColor("#2E7D32")
             statusDot.backgroundTintList = ColorStateList.valueOf(green)
@@ -97,6 +114,18 @@ class MainActivity : Activity() {
             statusDot.backgroundTintList = ColorStateList.valueOf(gray)
             serviceStatusText.setTextColor(gray)
         }
+    }
+
+    /** Per-server status line: name, port, listening state and client count. */
+    private fun describeServer(
+        name: String,
+        port: Int,
+        server: dev.local.wyomingbridge.wyoming.WyomingServer?,
+    ): String {
+        val base = "$name :$port"
+        if (server == null || !server.listening) return "$base down"
+        val clients = server.clientCount
+        return if (clients > 0) "$base ($clients client" + if (clients > 1) "s)" else ")" else base
     }
 
     private fun refreshLanguages() {
