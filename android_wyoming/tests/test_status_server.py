@@ -116,6 +116,46 @@ class StatusServerTest(unittest.TestCase):
         self.assertEqual(res["tts_voices"], [])
         self.assertIn("No device connected", status_server.render_html(res))
 
+    def test_run_benchmark_enriches_device_props(self):
+        # The registry only carries serial/model/ports. The compatibility
+        # report needs manufacturer + Android version, which must be filled
+        # from adb getprop instead of staying absent ("?").
+        captured = []
+
+        def fake_benchmark_device(device):
+            captured.append(device)
+            return {"markdown_row": "| row |", "body": "b", "github_issue_url": "u"}
+
+        with mock.patch.object(status_server, "_read_registry", return_value=REGISTRY[:1]), \
+             mock.patch.object(status_server, "_describe", side_effect=lambda port: DEVICES_BY_PORT.get(port)), \
+             mock.patch.object(status_server, "_adb", side_effect=lambda serial, *args: ADB_MAP.get((serial, *args), "")), \
+             mock.patch.object(status_server, "_benchmark_device", side_effect=fake_benchmark_device):
+            status_server.run_benchmark()
+
+        dev = captured[0]
+        self.assertEqual(dev["android"], "17")
+        self.assertEqual(dev["manufacturer"], "Google")
+        self.assertEqual(dev["model"], "Pixel 8 Pro")
+        self.assertEqual(dev["stt_languages"], ["de-DE", "en-US"])
+
+    def test_run_benchmark_keeps_registry_model_when_getprop_fails(self):
+        # A momentarily unreachable device must not lose its registry model.
+        captured = []
+
+        def fake_benchmark_device(device):
+            captured.append(device)
+            return {"markdown_row": "| row |", "body": "b", "github_issue_url": "u"}
+
+        with mock.patch.object(status_server, "_read_registry", return_value=REGISTRY[:1]), \
+             mock.patch.object(status_server, "_describe", side_effect=lambda port: DEVICES_BY_PORT.get(port)), \
+             mock.patch.object(status_server, "_adb", return_value=""), \
+             mock.patch.object(status_server, "_benchmark_device", side_effect=fake_benchmark_device):
+            status_server.run_benchmark()
+
+        dev = captured[0]
+        self.assertEqual(dev["model"], "Pixel 8 Pro")  # registry value preserved
+        self.assertNotIn("android", dev)  # no getprop -> absent -> "?" in report
+
     def test_downsample_16k_and_format_report(self):
         # 24000 Hz -> 16000 Hz (2/3 samples)
         pcm_24k = b"\x00\x01" * 240

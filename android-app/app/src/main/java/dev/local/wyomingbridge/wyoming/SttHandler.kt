@@ -47,6 +47,38 @@ class SttHandler(
 
     @Volatile private var finalResultSent = false
 
+    // On-device STT language filter. The engine's `describe` must report only
+    // the languages whose offline packs are actually installed, not every
+    // language the recognizer claims to support. `checkRecognitionSupport`
+    // answers asynchronously, so the result is cached and refreshed lazily.
+    private val modelManager = ModelManager(context)
+
+    @Volatile private var installedLanguages: List<String>? = null
+
+    @Volatile private var lastSupportCheckMs = 0L
+
+    init {
+        refreshInstalledLanguages()
+    }
+
+    /**
+     * Refresh the cached on-device language list from the recognizer, at most
+     * once per [LANG_CACHE_TTL_MS]. Called at startup and whenever a client
+     * asks for `describe`, so a language pack installed at runtime shows up
+     * without a service restart.
+     */
+    private fun refreshInstalledLanguages() {
+        val now = System.currentTimeMillis()
+        if (now - lastSupportCheckMs < LANG_CACHE_TTL_MS) return
+        lastSupportCheckMs = now
+        modelManager.checkSupport { support ->
+            // Cache the result even when empty: "no offline packs installed"
+            // is a real state, not a missing query.
+            installedLanguages = support.installedOnDeviceLanguages.orEmpty()
+            Log.i(TAG, "On-device STT languages: ${installedLanguages}")
+        }
+    }
+
     override fun onConnect(session: WyomingServer.Session) {
         this.session = session
     }
@@ -54,7 +86,11 @@ class SttHandler(
     override fun onEvent(event: Event, session: WyomingServer.Session) {
         this.session = session
         when (event.type) {
-            "describe" -> session.send(Event("info", InfoBuilder.build(knownLanguages(), emptyList())))
+            "describe" -> {
+                refreshInstalledLanguages()
+                val languages = installedLanguages ?: knownLanguages()
+                session.send(Event("info", InfoBuilder.build(languages, emptyList())))
+            }
 
             "transcribe" -> {
                 event.data.optString("language").takeIf { it.isNotEmpty() }?.let { language = it }
@@ -77,8 +113,13 @@ class SttHandler(
     }
 
     override fun onDisconnect(session: WyomingServer.Session) {
-        stopListening()
-        this.session = null
+        // WyomingServer shares one SttHandler across all connections. A stale
+        // disconnect from an older session must not stop a newer session that
+        // has already taken over — its pipe would be closed mid-stream.
+        if (this.session === session) {
+            stopListening()
+            this.session = null
+        }
     }
 
     fun destroy() {
@@ -197,7 +238,7 @@ class SttHandler(
      * which languages are actually installed vs. only supported/pending.
      */
     fun dumpSupport() {
-        ModelManager(context).checkSupport { support ->
+        modelManager.checkSupport { support ->
             Log.i(
                 TAG,
                 "Support: installed=${support.installedOnDeviceLanguages} " +
@@ -476,6 +517,10 @@ class SttHandler(
         // arrives post-stop) before finalising with the last partial, in case
         // the recognizer never delivers onResults.
         private const val FINALIZE_GRACE_MS = 1500L
+
+        // How long the cached on-device STT language list stays valid before
+        // it is refreshed from the recognizer (covers packs installed at runtime).
+        private const val LANG_CACHE_TTL_MS = 30_000L
 
         /** Languages commonly available on-device; used for the info payload. */
         private fun knownLanguages(): List<String> =
