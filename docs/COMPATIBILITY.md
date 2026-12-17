@@ -6,11 +6,13 @@ Tested Android devices running **Android Wyoming Voice Bridge** (`arm64-v8a`, An
 
 | Device | Android | SoC / RAM | STT (Soda) | TTS (Offline) | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **Google Pixel 8 Pro** | 17 | Tensor G3 / 12 GB | Working | Working (`24 kHz` neural) | Reference device; runs in airplane mode over USB/ADB |
+| **Google Pixel 8 Pro** | 17 | `zuma` (Tensor G3) / 11.3 GB | Working (`de-DE` 1532 ms, `en-US` 1534 ms) | Working (`24000 Hz`, avg 466 ms, 0 dups) | Google TTS `googletts.google-speech-apk_20261109.02_p0.1017739697`; avg TTFB 418 ms; App RAM 43–50 MB; airplane mode over USB/ADB |
 
 ## Reporting Your Device
 
 We are very interested in compatibility and performance feedback across different Android phones and tablets (especially older Pixels, Samsung, Xiaomi, OnePlus, etc.).
+
+The easiest way to measure your device is the **Run Benchmark** button on the add-on's Ingress status page (*Voice Bridge Status*), which generates a ready-to-paste Markdown row and a pre-filled **Submit to GitHub** link.
 
 Please open an issue or PR adding your device to the table above with:
 - Device model and Android version
