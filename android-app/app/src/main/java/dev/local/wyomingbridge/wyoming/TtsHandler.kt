@@ -165,7 +165,7 @@ class TtsHandler(
                 var dataOffset = -1L
                 var dataLength = 0
 
-                while (true) {
+                chunks@ while (true) {
                     val chunkHeader = ByteArray(8)
                     if (raf.read(chunkHeader) != 8) break
                     val chunkId = String(chunkHeader, 0, 4)
@@ -184,6 +184,11 @@ class TtsHandler(
                         "data" -> {
                             dataOffset = raf.filePointer
                             dataLength = chunkSize
+                            // The audio payload follows immediately. Stop parsing
+                            // chunks here: otherwise the raw audio bytes are
+                            // misread as a chunk header whose (often negative)
+                            // size makes the seek() below throw "offset < 0".
+                            break@chunks
                         }
                     }
                     // Word-aligned; position relative to the chunk start.
@@ -195,6 +200,10 @@ class TtsHandler(
                 if (dataOffset < 0 || rate == 0) {
                     session.send(Event("error", JSONObject().put("text", "WAV has no data chunk")))
                     return
+                }
+                if (dataLength <= 0) {
+                    // A zero-sized data chunk means "audio runs to end of file".
+                    dataLength = (raf.length() - dataOffset).toInt()
                 }
 
                 val width = bits / 8
