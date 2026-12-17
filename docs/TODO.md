@@ -48,6 +48,6 @@ the git history; this list only holds what is still missing.
 
 ## App / robustness
 
-- [ ] Handle TTS engine re-init after connectivity changes (airplane mode
+- [x] Handle TTS engine re-init after connectivity changes (airplane mode
       toggling transiently fails synthesis with `-4` until the engine is
       re-bound).

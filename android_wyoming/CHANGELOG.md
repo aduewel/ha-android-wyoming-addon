@@ -1,3 +1,7 @@
+## 1.1.6
+
+- Re-initialize the Android `TextToSpeech` engine and retry once on `ERROR_SERVICE` (`-4`) or `synthesizeToFile` errors (e.g. after connectivity / airplane mode changes).
+
 ## 1.1.5
 
 - Security/network: disable host port publishing for `10300` (STT) and `10200` (TTS) by default (`null` in `config.yaml`). Home Assistant Core continues to use the internal container network, while host ports can still be enabled in the add-on's Network settings for debugging.

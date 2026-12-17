@@ -29,11 +29,31 @@ class TtsHandler(
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     init {
+        reinitTts()
+    }
+
+    private fun reinitTts(
+        onReady: (() -> Unit)? = null,
+        onFailed: (() -> Unit)? = null,
+    ) {
         mainHandler.post {
+            try {
+                tts?.stop()
+                tts?.shutdown()
+            } catch (_: Exception) {
+            }
+            tts = null
+            ready = false
             tts =
                 TextToSpeech(context) { status ->
                     ready = status == TextToSpeech.SUCCESS
-                    if (!ready) Log.e(TAG, "TextToSpeech init failed: $status")
+                    if (ready) {
+                        Log.i(TAG, "TextToSpeech initialized")
+                        onReady?.invoke()
+                    } else {
+                        Log.e(TAG, "TextToSpeech init failed: $status")
+                        onFailed?.invoke()
+                    }
                 }
         }
     }
@@ -105,11 +125,24 @@ class TtsHandler(
             }
     }
 
-    private fun synthesize(text: String, voiceName: String, session: WyomingServer.Session) {
+    private fun synthesize(
+        text: String,
+        voiceName: String,
+        session: WyomingServer.Session,
+        retried: Boolean = false,
+    ) {
         mainHandler.post {
             val engine = tts
             if (engine == null || !ready) {
-                session.send(Event("error", JSONObject().put("text", "TextToSpeech not ready")))
+                if (!retried) {
+                    Log.w(TAG, "TextToSpeech not ready; re-initializing and retrying")
+                    reinitTts(
+                        onReady = { synthesize(text, voiceName, session, retried = true) },
+                        onFailed = { session.send(Event("error", JSONObject().put("text", "TextToSpeech not ready"))) },
+                    )
+                } else {
+                    session.send(Event("error", JSONObject().put("text", "TextToSpeech not ready")))
+                }
                 return@post
             }
             if (voiceName.isNotEmpty()) {
@@ -133,18 +166,45 @@ class TtsHandler(
                         ioExecutor.execute { streamWav(file, session) }
                     }
 
+                    @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
+                        file.delete()
                         session.send(Event("error", JSONObject().put("text", "Synthesis failed")))
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
-                        session.send(
-                            Event("error", JSONObject().put("text", "Synthesis failed: $errorCode").put("code", errorCode.toString())),
-                        )
+                        file.delete()
+                        if (!retried && (errorCode == TextToSpeech.ERROR_SERVICE || errorCode == TextToSpeech.ERROR)) {
+                            Log.w(TAG, "Synthesis error $errorCode; re-initializing TTS and retrying")
+                            reinitTts(
+                                onReady = { synthesize(text, voiceName, session, retried = true) },
+                                onFailed = {
+                                    session.send(
+                                        Event("error", JSONObject().put("text", "Synthesis failed: $errorCode").put("code", errorCode.toString())),
+                                    )
+                                },
+                            )
+                        } else {
+                            session.send(
+                                Event("error", JSONObject().put("text", "Synthesis failed: $errorCode").put("code", errorCode.toString())),
+                            )
+                        }
                     }
                 },
             )
-            engine.synthesizeToFile(text, null, file, utteranceId)
+            val queued = engine.synthesizeToFile(text, null, file, utteranceId)
+            if (queued != TextToSpeech.SUCCESS) {
+                file.delete()
+                if (!retried) {
+                    Log.w(TAG, "synthesizeToFile returned $queued; re-initializing TTS and retrying")
+                    reinitTts(
+                        onReady = { synthesize(text, voiceName, session, retried = true) },
+                        onFailed = { session.send(Event("error", JSONObject().put("text", "Synthesis failed: $queued"))) },
+                    )
+                } else {
+                    session.send(Event("error", JSONObject().put("text", "Synthesis failed: $queued")))
+                }
+            }
         }
     }
 
