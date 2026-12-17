@@ -27,7 +27,11 @@ object SupertonicTtsEngine {
     private const val CHUNK_BYTES = 4096
 
     private val ADVERTISED_LOCALES = listOf("de-DE", "en-US")
-    private val EXPRESSION_TAG_REGEX = Regex("<(?:laugh|breath|sigh)>", RegexOption.IGNORE_CASE)
+    private val EXPRESSION_TAG_REGEX =
+        Regex(
+            "<(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)>",
+            RegexOption.IGNORE_CASE,
+        )
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
 
     private val REQUIRED_FILES =
@@ -67,7 +71,8 @@ object SupertonicTtsEngine {
     }
 
     /**
-     * Strips Supertonic inline expression tags (`<laugh>`, `<breath>`, `<sigh>`)
+     * Strips all 10 Supertonic inline expression tags (`<laugh>`, `<sigh>`, `<breath>`,
+     * `<surprise>`, `<scream>`, `<throatclear>`, `<sad>`, `<angry>`, `<cough>`, `<yawn>`)
      * before passing text to Google TTS so they are not spoken literally.
      */
     fun stripExpressionTags(text: String): String =

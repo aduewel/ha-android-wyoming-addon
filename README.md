@@ -138,6 +138,24 @@ internet access:
 | `default_language` | string | `de-DE` | Preferred STT/TTS language |
 | `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone automatically |
 | `expose_adb_port` | bool | `false` | Also expose the ADB server on port 5037 (see below) |
+| `enable_supertonic` | bool | `false` | Download (~122 MB, cached in `/data`) and provision Supertonic 3 INT8 on-device TTS voices (`supertonic-de-DE-s0..s9`, `supertonic-en-US-s0..s9`) |
+
+### Optional Supertonic 3 TTS & expression tags
+
+When `enable_supertonic` is enabled, the add-on provisions the Apache-2.0
+**Supertonic 3 INT8** model over ADB (so it also works with the phone in airplane
+mode) and exposes `supertonic-de-DE-s0..s9` and `supertonic-en-US-s0..s9`
+alongside Google TTS in Home Assistant's voice picker.
+
+Supertonic 3 supports 10 inline paralinguistic expression tags (best placed at
+the start or end of a sentence):
+
+`<laugh>`, `<sigh>`, `<breath>`, `<surprise>`, `<scream>`, `<throatclear>`,
+`<sad>`, `<angry>`, `<cough>`, `<yawn>`
+
+If your Assist LLM prompt emits any of these tags, the Android app
+automatically strips all 10 tags before falling back to Google TTS voices so
+they are never spoken literally and do not interfere with Google TTS output.
 
 ### Airplane mode and ADB access
 
