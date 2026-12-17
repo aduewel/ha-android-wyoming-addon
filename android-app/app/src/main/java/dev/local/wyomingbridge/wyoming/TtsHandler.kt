@@ -225,7 +225,7 @@ class TtsHandler(
                         Event(
                             "audio-chunk",
                             JSONObject(chunkFormat.toString()),
-                            if (read == buffer.size) buffer else buffer.copyOf(read),
+                            buffer.copyOf(read),
                         ),
                     )
                     remaining -= read
