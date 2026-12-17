@@ -298,6 +298,36 @@ class StatusServerTest(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_tts_preview_endpoint_returns_wav(self):
+        pcm = b"\x01\x00" * 100
+        with mock.patch.object(status_server, "_read_registry", return_value=REGISTRY), \
+             mock.patch.object(
+                 status_server,
+                 "_synthesize_pcm",
+                 return_value=(pcm, 24000, 2, 1, 100, 200, 1, 0),
+             ) as synth_mock:
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), status_server.Handler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                url = f"http://127.0.0.1:{port}/tts-preview?serial=BBB&voice=fr-fr-x-mlf-local&lang=fr-FR"
+                with urllib.request.urlopen(url) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.headers.get("Content-Type"), "audio/wav")
+                    wav = resp.read()
+                    self.assertTrue(wav.startswith(b"RIFF"))
+                    self.assertEqual(wav[8:12], b"WAVE")
+                    self.assertEqual(len(wav), 44 + len(pcm))
+                synth_mock.assert_called_once_with(
+                    status_server.BENCHMARK_PHRASES["fr-FR"],
+                    voice_id="fr-fr-x-mlf-local",
+                    tts_port=25201,
+                )
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
