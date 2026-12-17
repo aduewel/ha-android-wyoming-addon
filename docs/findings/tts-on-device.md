@@ -87,3 +87,20 @@ Generated on Pixel 10 Pro XL using *The North Wind and the Sun* / *Der Nordwind 
 | [`en_north_wind_soniqo.ogg`](samples/en_north_wind_soniqo.ogg) | `en-US` | Soniqo Kokoro `MULTILINGUAL` (CPU) | `41.2 s` | `48.58 s` | `1.180` |
 | [`de_nordwind_supertonic3.ogg`](samples/de_nordwind_supertonic3.ogg) | `de-DE` | Supertonic 3 INT8 (`sherpa-onnx`, CPU, 2T, 44.1 kHz) | `44.4 s` | `14.02 s` | `0.316` |
 | [`en_north_wind_supertonic3.ogg`](samples/en_north_wind_supertonic3.ogg) | `en-US` | Supertonic 3 INT8 (`sherpa-onnx`, CPU, 2T, 44.1 kHz) | `38.7 s` | `11.29 s` | `0.292` |
+
+### Supertonic 3 All 10 Voices (German, 2 Threads, 44.1 kHz)
+
+Sample phrase: *"Hallo! Das Licht im Wohnzimmer ist jetzt eingeschaltet. Möchtest du noch etwas anderes erledigen?"*
+
+| Speaker ID | File | Audio Length | Synthesis Time | RTF |
+|---|---|---|---|---|
+| `sid=0` (cold init) | [`de_supertonic3_sid0.ogg`](samples/supertonic3/de_supertonic3_sid0.ogg) | `7.68 s` | `3.16 s` | `0.411` |
+| `sid=1` | [`de_supertonic3_sid1.ogg`](samples/supertonic3/de_supertonic3_sid1.ogg) | `7.22 s` | `2.15 s` | `0.299` |
+| `sid=2` | [`de_supertonic3_sid2.ogg`](samples/supertonic3/de_supertonic3_sid2.ogg) | `7.91 s` | `2.42 s` | `0.306` |
+| `sid=3` | [`de_supertonic3_sid3.ogg`](samples/supertonic3/de_supertonic3_sid3.ogg) | `6.60 s` | `2.06 s` | `0.312` |
+| `sid=4` | [`de_supertonic3_sid4.ogg`](samples/supertonic3/de_supertonic3_sid4.ogg) | `7.44 s` | `2.29 s` | `0.308` |
+| `sid=5` | [`de_supertonic3_sid5.ogg`](samples/supertonic3/de_supertonic3_sid5.ogg) | `7.68 s` | `2.45 s` | `0.318` |
+| `sid=6` | [`de_supertonic3_sid6.ogg`](samples/supertonic3/de_supertonic3_sid6.ogg) | `7.53 s` | `2.37 s` | `0.315` |
+| `sid=7` | [`de_supertonic3_sid7.ogg`](samples/supertonic3/de_supertonic3_sid7.ogg) | `6.34 s` | `2.03 s` | `0.320` |
+| `sid=8` | [`de_supertonic3_sid8.ogg`](samples/supertonic3/de_supertonic3_sid8.ogg) | `7.20 s` | `2.22 s` | `0.308` |
+| `sid=9` | [`de_supertonic3_sid9.ogg`](samples/supertonic3/de_supertonic3_sid9.ogg) | `7.67 s` | `2.28 s` | `0.298` |
