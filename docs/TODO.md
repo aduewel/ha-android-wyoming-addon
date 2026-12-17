@@ -51,6 +51,10 @@ the git history; this list only holds what is still missing.
 - [x] Handle TTS engine re-init after connectivity changes (airplane mode
       toggling transiently fails synthesis with `-4` until the engine is
       re-bound).
+- [ ] **In-app performance & resource statistics**: track and expose STT/TTS
+      processing times, streaming delays, and app CPU/RAM usage (e.g. on the
+      Android status screen and the add-on Ingress `/status.json` page) to
+      make cross-device benchmarking easy.
 
 ## Testing / CI
 

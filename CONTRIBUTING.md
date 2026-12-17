@@ -24,6 +24,10 @@ All changes to `main` should go through a Pull Request:
    - **Builder** (`builder.yaml`): Debug APK and multi-arch container builds.
    - **Dependency Review** (`dependency-review.yaml`): Vulnerability and license check.
 
+## Device Performance & Compatibility Feedback
+
+We are very interested in performance and reliability reports across different Android devices (STT/TTS latency, memory usage, USB/Doze stability). Please share benchmarks or add your device to [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) via PR or GitHub Issue.
+
 ## License Policy
 
 This project is licensed under the **Apache License 2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
