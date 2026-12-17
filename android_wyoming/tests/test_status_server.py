@@ -1,7 +1,12 @@
 import importlib.util
+import json
 import pathlib
 import sys
+import threading
 import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from unittest import mock
 
 _MODULE_PATH = pathlib.Path(__file__).resolve().parents[1] / "status-server.py"
@@ -237,6 +242,61 @@ class StatusServerTest(unittest.TestCase):
         self.assertIn("Net Offline", card)
         self.assertIn("Load 0.42", card)
         self.assertIn("RAM 6.0/12.0 GB (App 45.0 MB)", card)
+
+    def test_render_html_uses_reactive_polling(self):
+        sample = {
+            "stt_up": True,
+            "tts_up": True,
+            "devices": [],
+            "usb_hints": [],
+            "updated": "2026-12-17 12:00:00",
+        }
+        html_out = status_server.render_html(sample)
+        self.assertNotIn("location.reload", html_out)
+        self.assertIn("fetch('status.json'", html_out)
+        self.assertIn("function applyStatus(status)", html_out)
+        self.assertIn("setInterval(pollStatus, 5000)", html_out)
+        self.assertIn('id="devices-container"', html_out)
+        self.assertIn('id="hints-container"', html_out)
+
+    def test_http_endpoints_html_and_status_json(self):
+        sample = {
+            "stt_up": True,
+            "tts_up": False,
+            "devices": [{"serial": "AAA", "model": "Pixel 8 Pro", "android": "17", "stt_port": 25300, "tts_port": 25200}],
+            "usb_hints": [],
+            "updated": "2026-12-17 12:00:00",
+        }
+        with mock.patch.object(status_server, "get_status", return_value=sample):
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), status_server.Handler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("text/html", resp.headers.get("Content-Type", ""))
+                    self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+                    body = resp.read().decode("utf-8")
+                    self.assertIn("Pixel 8 Pro", body)
+                    self.assertIn("fetch('status.json'", body)
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/status.json") as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("application/json", resp.headers.get("Content-Type", ""))
+                    self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+                    payload = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(payload["devices"][0]["serial"], "AAA")
+                    self.assertTrue(payload["stt_up"])
+                    self.assertFalse(payload["tts_up"])
+
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/unknown", method="POST", data=b"")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req)
+                self.assertEqual(ctx.exception.code, 404)
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

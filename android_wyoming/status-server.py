@@ -813,14 +813,14 @@ def render_html(status):
 </style>
 </head>
 <body>
-  <h1><span class="dot"></span> Android Wyoming Voice Bridge</h1>
+  <h1><span id="hdr-dot" class="dot"></span> Android Wyoming Voice Bridge</h1>
   <div class="card">
     <h2>Overview</h2>
-    <div>{device_line}</div>
-    <div class="svc muted" style="margin-top:8px">{' &nbsp; '.join(svc)}</div>
+    <div id="overview-devices">{device_line}</div>
+    <div id="overview-svc" class="svc muted" style="margin-top:8px">{' &nbsp; '.join(svc)}</div>
   </div>
-  {device_cards}
-  {hint_card}
+  <div id="devices-container">{device_cards}</div>
+  <div id="hints-container">{hint_card}</div>
   <div class="card">
     <h2>Compatibility &amp; Performance Benchmark</h2>
     <button id="bench-btn" class="btn" onclick="runBenchmark(null)">Run Benchmark (all devices)</button>
@@ -832,12 +832,173 @@ def render_html(status):
       <a id="gh-link" class="btn" target="_blank" rel="noopener">Submit to GitHub</a>
     </div>
   </div>
-  <div class="foot">Updated {html.escape(status.get("updated", ""))} ·
-    auto-refreshes every 5 s (paused during benchmark)</div>
+  <div id="foot-updated" class="foot">Updated {html.escape(status.get("updated", ""))} ·
+    live-updates every 5 s (paused during benchmark)</div>
   <script>
-    let reloadTimer = setTimeout(() => location.reload(), 5000);
+    const STT_PORT = {STT_PORT};
+    const TTS_PORT = {TTS_PORT};
+    let benchRunning = false;
+    let pollInFlight = false;
+    let lastDevicesHtml = null;
+    let lastHintsHtml = null;
+
+    function esc(v) {{
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }}
+
+    function chip(text, color) {{
+      return '<span class="chip" style="background:' + color + '">' + esc(text) + '</span>';
+    }}
+
+    function renderDeviceCard(dev) {{
+      const model = [dev.manufacturer || '', dev.model || ''].filter(Boolean).join(' ').trim() || dev.model || 'Android device';
+      const serial = String(dev.serial || '?');
+      const android = dev.android || '?';
+      const sttBusy = dev.stt_busy || 0;
+      const ttsBusy = dev.tts_busy || 0;
+      const busy = sttBusy > 0 || ttsBusy > 0;
+      const stateChip = chip(busy ? 'busy' : 'idle', busy ? '#e65100' : '#2E7D32');
+      const upChip =
+        (dev.stt_up ? chip('STT up', '#1b5e20') : chip('STT down', '#b71c1c')) +
+        (dev.tts_up ? chip('TTS up', '#0d47a1') : chip('TTS down', '#b71c1c'));
+      const busyDetail = busy
+        ? '<div class="muted" style="margin-top:6px">Active sessions: STT ' + sttBusy + ' · TTS ' + ttsBusy + '</div>'
+        : '';
+
+      const sttLangs = dev.stt_languages || [];
+      const sttChips = sttLangs.length
+        ? sttLangs.map((l) => chip(l, '#1b5e20')).join('')
+        : '<span class="muted">none installed</span>';
+
+      const byLang = {{}};
+      for (const v of (dev.tts_voices || [])) {{
+        (byLang[v.lang] = byLang[v.lang] || []).push(v);
+      }}
+      const ttsBlocks = Object.keys(byLang).sort().map((lang) => {{
+        const voices = byLang[lang].slice().sort((a, b) => (b.quality || 0) - (a.quality || 0));
+        const names = voices.map((v) => esc(v.name)).join(', ');
+        return '<div class="lang">' + chip(lang + ' · ' + voices.length, '#0d47a1') +
+          '<div class="names">' + names + '</div></div>';
+      }});
+      const ttsHtml = ttsBlocks.join('') || '<span class="muted">none installed</span>';
+
+      const tel = dev.telemetry || {{}};
+      const telParts = [];
+      if (tel.apk_version) telParts.push('APK ' + esc(tel.apk_version));
+      if (tel.battery_level != null) {{
+        let bat = 'Battery ' + esc(tel.battery_level) + '% (' + esc(tel.battery_power || '?');
+        if (tel.battery_temp_c != null) bat += ', ' + esc(tel.battery_temp_c) + '°C';
+        if (tel.charge_limit_80) bat += ', 80% limit';
+        bat += ')';
+        telParts.push(bat);
+      }}
+      if ('airplane_mode' in tel) telParts.push('Airplane ' + (tel.airplane_mode ? 'on' : 'off'));
+      if (tel.network) telParts.push('Net ' + esc(tel.network));
+      if (tel.cpu_load && tel.cpu_load !== '?') telParts.push('Load ' + esc(tel.cpu_load));
+      if (tel.ram_used_gb != null && tel.ram_total_gb != null) {{
+        let ram = 'RAM ' + esc(tel.ram_used_gb) + '/' + esc(tel.ram_total_gb) + ' GB';
+        if (tel.app_ram_mb != null) ram += ' (App ' + esc(tel.app_ram_mb) + ' MB)';
+        telParts.push(ram);
+      }}
+      const telHtml = telParts.length
+        ? '<div class="muted" style="margin-top:4px">' + telParts.join(' · ') + '</div>'
+        : '';
+
+      return '<div class="card">' +
+        '<h2>Device ' + stateChip + '</h2>' +
+        '<div><b>' + esc(model) + '</b> <span class="muted">(Android ' + esc(android) + ')</span></div>' +
+        '<div class="muted" style="margin-top:4px">Serial ' + esc(serial) + ' · STT :' + esc(dev.stt_port) + ' · TTS :' + esc(dev.tts_port) + '</div>' +
+        telHtml +
+        '<div class="svc" style="margin-top:8px">' + upChip + '</div>' +
+        busyDetail +
+        '<div style="margin-top:10px"><b class="muted" style="font-size:12px">STT LANGUAGES</b><div style="margin-top:4px">' + sttChips + '</div></div>' +
+        '<div style="margin-top:10px"><b class="muted" style="font-size:12px">TTS VOICES</b>' + ttsHtml + '</div>' +
+        '<div style="margin-top:12px">' +
+          '<button class="btn sec" data-serial="' + esc(serial) + '" onclick="runBenchmark(this.dataset.serial)">Benchmark this device</button>' +
+        '</div>' +
+      '</div>';
+    }}
+
+    function renderHintsCard(hints) {{
+      const rows = [];
+      for (const h of (hints || [])) {{
+        if (h.status === 'ok') continue;
+        const name = h.product || h.vendor || h.usb_id || 'Android device';
+        let msg;
+        if (h.status === 'unauthorized') {{
+          msg = 'Connected but <b>not authorized</b> — confirm the “Allow USB debugging?” prompt on the phone (tick “Always allow from this computer”).';
+        }} else if (h.confidence === 'medium') {{
+          msg = 'USB device in <b>MTP mode</b> is not visible via ADB — if it is an Android phone, enable <b>USB debugging</b> under Settings → System → Developer options.';
+        }} else {{
+          msg = 'USB debugging appears to be <b>OFF</b> — enable it under <b>Settings → System → Developer options → USB debugging</b>, then confirm the allow prompt on the phone.';
+        }}
+        rows.push('<div style="margin-top:8px"><b>' + esc(name) + '</b> ' +
+          '<span class="muted">(' + esc(h.usb_id || '') + ')</span>' +
+          '<div class="muted" style="margin-top:2px">' + msg + '</div></div>');
+      }}
+      if (!rows.length) return '';
+      return '<div class="card" style="border-left:4px solid #e65100">' +
+        '<h2>USB devices without ADB</h2>' + rows.join('') + '</div>';
+    }}
+
+    function applyStatus(status) {{
+      const devices = status.devices || [];
+      document.getElementById('hdr-dot').style.background =
+        (status.stt_up || status.tts_up) ? '#2E7D32' : '#9E9E9E';
+      document.getElementById('overview-devices').textContent = devices.length
+        ? devices.length + ' Android device(s) connected'
+        : 'No device connected';
+      document.getElementById('overview-svc').innerHTML =
+        'STT :' + STT_PORT + ' <b>' + (status.stt_up ? 'up' : 'down') + '</b>' +
+        ' &nbsp; ' +
+        'TTS :' + TTS_PORT + ' <b>' + (status.tts_up ? 'up' : 'down') + '</b>';
+
+      const devHtml = devices.length
+        ? devices.map(renderDeviceCard).join('')
+        : '<div class="card"><h2>Device</h2><div class="muted">No device connected</div></div>';
+      if (devHtml !== lastDevicesHtml) {{
+        document.getElementById('devices-container').innerHTML = devHtml;
+        lastDevicesHtml = devHtml;
+      }}
+
+      const hintsHtml = renderHintsCard(status.usb_hints);
+      if (hintsHtml !== lastHintsHtml) {{
+        document.getElementById('hints-container').innerHTML = hintsHtml;
+        lastHintsHtml = hintsHtml;
+      }}
+
+      document.getElementById('foot-updated').textContent =
+        'Updated ' + (status.updated || '') + ' · live-updates every 5 s (paused during benchmark)';
+    }}
+
+    async function pollStatus() {{
+      if (benchRunning || pollInFlight || document.hidden) return;
+      pollInFlight = true;
+      try {{
+        const resp = await fetch('status.json', {{ cache: 'no-store' }});
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        applyStatus(data);
+      }} catch (e) {{
+        document.getElementById('foot-updated').textContent =
+          'Live-update error (' + e.message + ') · retrying in 5 s';
+      }} finally {{
+        pollInFlight = false;
+      }}
+    }}
+
+    setInterval(pollStatus, 5000);
+    document.addEventListener('visibilitychange', () => {{
+      if (!document.hidden) pollStatus();
+    }});
+
     async function runBenchmark(serial) {{
-      clearTimeout(reloadTimer);
+      benchRunning = true;
       const btn = document.getElementById('bench-btn');
       const st = document.getElementById('bench-status');
       const out = document.getElementById('bench-out');
@@ -853,13 +1014,13 @@ def render_html(status):
         for (const rep of (data.devices || [])) {{
           const dev = rep.device || {{}};
           const hw = rep.hardware || {{}};
-          lines.push('<div style="margin-top:8px"><b>' + (dev.model || dev.serial || 'Device') +
-            '</b> <span class="muted">(' + (dev.serial || '') + ')</span> · SoC/RAM: ' + hw.soc +
-            (hw.ram_gb ? ' / ' + hw.ram_gb + ' GB' : '') + ' · App RAM: ' + (hw.app_ram_mb || '?') + ' MB</div>');
+          lines.push('<div style="margin-top:8px"><b>' + esc(dev.model || dev.serial || 'Device') +
+            '</b> <span class="muted">(' + esc(dev.serial || '') + ')</span> · SoC/RAM: ' + esc(hw.soc) +
+            (hw.ram_gb ? ' / ' + esc(hw.ram_gb) + ' GB' : '') + ' · App RAM: ' + esc(hw.app_ram_mb || '?') + ' MB</div>');
           for (const r of (rep.results || [])) {{
-            lines.push('<div>&nbsp;&nbsp;<b>' + r.language + '</b> (' + r.voice + '): ' +
-              'TTS ' + (r.tts_ok ? r.tts_total_ms + ' ms (TTFB ' + r.tts_ttfb_ms + ' ms, ' + r.tts_dups + ' dups)' : 'Failed: ' + r.tts_error) +
-              ' · STT ' + (r.stt_ok ? r.stt_ms + ' ms ("' + r.stt_transcript + '")' : 'Failed: ' + r.stt_error) + '</div>');
+            lines.push('<div>&nbsp;&nbsp;<b>' + esc(r.language) + '</b> (' + esc(r.voice) + '): ' +
+              'TTS ' + (r.tts_ok ? esc(r.tts_total_ms) + ' ms (TTFB ' + esc(r.tts_ttfb_ms) + ' ms, ' + esc(r.tts_dups) + ' dups)' : 'Failed: ' + esc(r.tts_error)) +
+              ' · STT ' + (r.stt_ok ? esc(r.stt_ms) + ' ms ("' + esc(r.stt_transcript) + '")' : 'Failed: ' + esc(r.stt_error)) + '</div>');
           }}
         }}
         document.getElementById('bench-summary').innerHTML = lines.join('');
@@ -871,6 +1032,7 @@ def render_html(status):
         st.textContent = 'Error: ' + e;
       }} finally {{
         btn.disabled = false;
+        benchRunning = false;
       }}
     }}
     function copyMd() {{
