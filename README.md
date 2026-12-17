@@ -2,6 +2,7 @@
 
 [![Build](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/builder.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/builder.yaml)
 [![Tests](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/tests.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/tests.yaml)
+[![Dependency Review](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/dependency-review.yaml/badge.svg)](https://github.com/aduewel/ha-android-wyoming-addon/actions/workflows/dependency-review.yaml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 Turn a spare Android phone (Pixel 6–10 and other Android 13+ devices) into a
