@@ -63,5 +63,7 @@ Generated on Pixel 10 Pro XL using *The North Wind and the Sun* / *Der Nordwind 
 | File | Language | Engine / Voice | Audio Length | Synthesis Time | RTF |
 |---|---|---|---|---|---|
 | [`en_north_wind_kokoro_litert.ogg`](samples/en_north_wind_kokoro_litert.ogg) | `en-US` | LiteRT Kokoro-82M (`af_heart`, CPU) | `37.1 s` | `20.79 s` | `0.559` |
+| [`en_north_wind_kokoro_onnx.ogg`](samples/en_north_wind_kokoro_onnx.ogg) | `en-US` | ONNX Kokoro-82M INT8 (`sherpa-onnx`, CPU, 4T) | `26.2 s` | `32.34 s` | `1.236` |
 | [`en_north_wind_google_tts.ogg`](samples/en_north_wind_google_tts.ogg) | `en-US` | Google TTS (`en-us-x-sfg-local`) | `30.9 s` | `1.56 s` | `0.051` |
+| [`de_nordwind_thorsten_piper.ogg`](samples/de_nordwind_thorsten_piper.ogg) | `de-DE` | Piper VITS Thorsten Medium INT8 (`sherpa-onnx`, CPU, 2T) | `30.5 s` | `8.23 s` | `0.270` |
 | [`de_nordwind_google_tts.ogg`](samples/de_nordwind_google_tts.ogg) | `de-DE` | Google TTS (`de-de-x-deb-local`) | `38.4 s` | `2.00 s` | `0.052` |
