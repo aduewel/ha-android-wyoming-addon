@@ -2,6 +2,8 @@ package dev.local.wyomingbridge.model
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.speech.ModelDownloadListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -18,28 +20,31 @@ import java.util.concurrent.Executors
 class ModelManager(private val context: Context) {
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
      * Checks which languages are installed, pending and supported on-device.
      */
     fun checkSupport(callback: (RecognitionSupport) -> Unit) {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        recognizer.checkRecognitionSupport(
-            intent,
-            executor,
-            object : RecognitionSupportCallback {
-                override fun onError(errorCode: Int) {
-                    Log.w(TAG, "checkRecognitionSupport failed: $errorCode")
-                    recognizer.destroy()
-                }
+        mainHandler.post {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            recognizer.checkRecognitionSupport(
+                intent,
+                executor,
+                object : RecognitionSupportCallback {
+                    override fun onError(errorCode: Int) {
+                        Log.w(TAG, "checkRecognitionSupport failed: $errorCode")
+                        mainHandler.post { recognizer.destroy() }
+                    }
 
-                override fun onSupportResult(support: RecognitionSupport) {
-                    callback(support)
-                    recognizer.destroy()
-                }
-            },
-        )
+                    override fun onSupportResult(support: RecognitionSupport) {
+                        callback(support)
+                        mainHandler.post { recognizer.destroy() }
+                    }
+                },
+            )
+        }
     }
 
     /** Downloads the given language packs in the background. */

@@ -33,7 +33,8 @@ class SttHandler(
     private var recognizer: SpeechRecognizer? = null
     private var pipeOut: java.io.OutputStream? = null
     private var pipeIn: ParcelFileDescriptor? = null
-    private var session: WyomingServer.Session? = null
+    @Volatile private var session: WyomingServer.Session? = null
+    @Volatile private var listeningSession: WyomingServer.Session? = null
 
     @Volatile private var listening = false
 
@@ -97,9 +98,13 @@ class SttHandler(
                 ensureRecognizer()
             }
 
-            "audio-start" -> startListening()
+            "audio-start" -> {
+                listeningSession = session
+                startListening()
+            }
 
             "audio-chunk" -> {
+                if (session !== listeningSession) return
                 val payload = event.payload ?: return
                 try {
                     pipeOut?.write(payload)
@@ -108,16 +113,20 @@ class SttHandler(
                 }
             }
 
-            "audio-stop" -> stopListening()
+            "audio-stop" -> {
+                if (session === listeningSession) stopListening()
+            }
         }
     }
 
     override fun onDisconnect(session: WyomingServer.Session) {
-        // WyomingServer shares one SttHandler across all connections. A stale
-        // disconnect from an older session must not stop a newer session that
-        // has already taken over — its pipe would be closed mid-stream.
-        if (this.session === session) {
+        // WyomingServer shares one SttHandler across all connections. A probe
+        // (`describe`) or stale disconnect must not stop an active STT session.
+        if (session === listeningSession) {
             stopListening()
+            listeningSession = null
+        }
+        if (this.session === session) {
             this.session = null
         }
     }
@@ -396,10 +405,12 @@ class SttHandler(
     private fun finalizeWithLastPartial() {
         if (finalResultSent) return
         val last = lastPartialText
+        val target = listeningSession ?: session
         if (!last.isNullOrEmpty()) {
             finalResultSent = true
+            listeningSession = null
             Log.i(TAG, "Finalising with last partial result: $last")
-            session?.send(Event("transcript", JSONObject().put("text", last)))
+            target?.send(Event("transcript", JSONObject().put("text", last)))
         }
         mainHandler.post {
             try {
@@ -455,23 +466,26 @@ class SttHandler(
                 listening = false
                 cancelFallbackStop()
                 Log.w(TAG, "[${ts()}] Recognition error: $error")
+                val target = listeningSession ?: session
                 // If we already have a usable partial transcript, deliver it
                 // as the final result instead of an error: the on-device
                 // recognizer often errors after streaming complete partials.
                 val last = lastPartialText
                 if (!finalResultSent && !last.isNullOrEmpty()) {
                     finalResultSent = true
+                    listeningSession = null
                     Log.i(TAG, "[${ts()}] Using last partial as final after error $error: $last")
-                    session?.send(Event("transcript", JSONObject().put("text", last)))
+                    target?.send(Event("transcript", JSONObject().put("text", last)))
                     return
                 }
+                listeningSession = null
                 val text =
                     if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
                         "Language '$language' is not installed on-device - install the offline language pack first"
                     } else {
                         "Recognition error $error"
                     }
-                session?.send(Event("error", JSONObject().put("text", text).put("code", error.toString())))
+                target?.send(Event("error", JSONObject().put("text", text).put("code", error.toString())))
             }
 
             override fun onResults(results: Bundle?) {
@@ -479,6 +493,8 @@ class SttHandler(
                 cancelFallbackStop()
                 if (finalResultSent) return
                 finalResultSent = true
+                val target = listeningSession ?: session
+                listeningSession = null
                 val text =
                     results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -490,7 +506,7 @@ class SttHandler(
                         // streamed — fall back to the last partial.
                         .ifEmpty { lastPartialText.orEmpty() }
                 Log.i(TAG, "[${ts()}] onResults: $text")
-                session?.send(Event("transcript", JSONObject().put("text", text)))
+                target?.send(Event("transcript", JSONObject().put("text", text)))
             }
 
             override fun onPartialResults(partialResults: Bundle?) {

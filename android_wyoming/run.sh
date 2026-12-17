@@ -135,10 +135,21 @@ PYEOF
 # ------------------------------------------------------------------------------
 # Install or update the bridge APK on one device when auto_install_apk is set.
 # ------------------------------------------------------------------------------
+apk_version_on_device() {
+    local serial="$1"
+    adb -s "${serial}" shell dumpsys package "${PACKAGE}" 2>/dev/null | awk '
+        /versionCode=/ && !vc { for (i=1;i<=NF;i++) if ($i ~ /^versionCode=/) { split($i,a,"="); vc=a[2] } }
+        /versionName=/ && !vn { split($0,a,"versionName="); vn=a[2]; sub(/[[:space:]].*$/, "", vn) }
+        END { if (vn != "" || vc != "") printf "%s (%s)", (vn ? vn : "?"), (vc ? vc : "?") }
+    '
+}
+
 install_apk() {
     local serial="$1"
     if ! bashio::config.true 'auto_install_apk'; then
-        bashio::log.info "auto_install_apk disabled - skipping APK installation on ${serial}"
+        local cur
+        cur="$(apk_version_on_device "${serial}")"
+        bashio::log.info "auto_install_apk disabled - skipping APK installation on ${serial} (installed: ${cur:-unknown})"
         return 0
     fi
     if [[ ! -f "${APK_PATH}" ]]; then
@@ -161,7 +172,9 @@ install_apk() {
         rc=$?
     fi
     if [[ ${rc} -eq 0 ]]; then
-        bashio::log.info "Bridge APK installed on ${serial}"
+        local cur
+        cur="$(apk_version_on_device "${serial}")"
+        bashio::log.info "Bridge APK installed on ${serial} (version: ${cur:-unknown})"
     else
         bashio::log.error "APK installation failed on ${serial}: ${out}"
         return 1
