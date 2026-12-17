@@ -18,6 +18,7 @@ COPY bridge.apk /app/bridge.apk
 COPY run.sh /run.sh
 COPY status-server.py /status-server.py
 COPY wyoming-router.py /wyoming-router.py
+COPY usb_hint.py /usb_hint.py
 RUN chmod a+x /run.sh /status-server.py /wyoming-router.py
 
 # Keep ADB keys and SDK state in the persistent /data volume so that the

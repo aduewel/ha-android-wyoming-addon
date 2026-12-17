@@ -151,6 +151,24 @@ a local ADB server on the development host cannot see the phone at the same
 time. The exposed server has no authentication of its own beyond the Android
 USB authorization dialog, so only enable it on trusted networks.
 
+### Phone not detected?
+
+A phone with **USB debugging disabled** still enumerates on USB (MTP/charge
+mode) but never appears in `adb devices`. Since 1.3.0 the add-on detects any
+phone-like USB device (MTP/ADB interface, USB strings, or known Android
+vendor) and reports it:
+
+- **Add-on log:** `USB: <model>: USB debugging appears to be OFF - enable it
+  under Settings > System > Developer options > USB debugging` (or
+  `...connected but not authorized - confirm the 'Allow USB debugging?'
+  prompt on the phone`).
+- **Ingress status page:** a "USB devices without ADB" warning card.
+
+Checklist when a phone is missing: enable USB debugging, set the USB mode to
+file transfer, confirm the "Allow USB debugging?" dialog (tick *Always
+allow*), and use a data-capable USB cable (charge-only cables are a common
+trap). For multiple phones use a powered USB hub.
+
 ## Building from source
 
 ```bash
