@@ -11,7 +11,7 @@
     <string name="install_language">Install</string>
     <string name="service_stopped">Stopped</string>
     <string name="service_running">Running · %1$s · %2$s</string>
-    <string name="installed_languages">Installed: %1$s</string>
+    <string name="stt_installed_label">Installed on-device languages</string>
     <string name="no_languages_installed">No on-device languages installed yet</string>
     <string name="installing">Installing %1$s…</string>
     <string name="installing_progress">Installing %1$s… %2$d%%</string>
@@ -20,7 +20,7 @@
     <string name="install_error">Download failed (%1$d)</string>
     <string name="tts_not_ready">TTS engine: starting…</string>
     <string name="tts_no_voices">TTS engine ready — no offline voices installed</string>
-    <string name="tts_voices">Offline voices: %1$s</string>
+    <string name="tts_summary">%1$d offline voices in %2$d languages</string>
     <string name="channel_name">Voice bridge</string>
     <string name="channel_description">Keeps the Wyoming STT/TTS servers alive</string>
     <string name="notification_title">Wyoming Voice Bridge</string>

@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#1867C0</color>
+    <color name="status_green">#2E7D32</color>
+    <color name="status_gray">#9E9E9E</color>
+    <color name="accent_stt">#1867C0</color>
+    <color name="accent_tts">#00695C</color>
+    <color name="card_white">#FFFFFF</color>
+    <color name="text_secondary">#616161</color>
+    <color name="chip_text">#FFFFFF</color>
 </resources>

@@ -6,10 +6,12 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import dev.local.wyomingbridge.model.ModelManager
@@ -25,9 +27,10 @@ class MainActivity : Activity() {
 
     private lateinit var serviceStatusText: TextView
     private lateinit var statusDot: View
-    private lateinit var installedLanguagesText: TextView
+    private lateinit var sttLanguageChips: LinearLayout
     private lateinit var installStatusText: TextView
-    private lateinit var ttsStatusText: TextView
+    private lateinit var ttsSummaryText: TextView
+    private lateinit var ttsVoiceList: LinearLayout
     private lateinit var languageSpinner: Spinner
     private lateinit var installButton: Button
 
@@ -53,9 +56,10 @@ class MainActivity : Activity() {
 
         serviceStatusText = findViewById(R.id.serviceStatusText)
         statusDot = findViewById(R.id.statusDot)
-        installedLanguagesText = findViewById(R.id.installedLanguagesText)
+        sttLanguageChips = findViewById(R.id.sttLanguageChips)
         installStatusText = findViewById(R.id.installStatusText)
-        ttsStatusText = findViewById(R.id.ttsStatusText)
+        ttsSummaryText = findViewById(R.id.ttsSummaryText)
+        ttsVoiceList = findViewById(R.id.ttsVoiceList)
         languageSpinner = findViewById(R.id.languageSpinner)
         installButton = findViewById(R.id.installButton)
 
@@ -135,12 +139,7 @@ class MainActivity : Activity() {
             val installable = supported.filterNot { installed.contains(it) }.sorted()
 
             runOnUiThread {
-                installedLanguagesText.text =
-                    if (installed.isEmpty()) {
-                        getString(R.string.no_languages_installed)
-                    } else {
-                        getString(R.string.installed_languages, installed.joinToString(", "))
-                    }
+                renderSttLanguages(installed)
 
                 val adapter =
                     ArrayAdapter(this, android.R.layout.simple_spinner_item, installable)
@@ -209,7 +208,7 @@ class MainActivity : Activity() {
 
     /** Query the TTS engine for installed offline voices (separate from STT). */
     private fun initTtsStatus() {
-        ttsStatusText.setText(R.string.tts_not_ready)
+        ttsSummaryText.setText(R.string.tts_not_ready)
         tts =
             TextToSpeech(this) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
@@ -220,7 +219,7 @@ class MainActivity : Activity() {
     private fun refreshTtsStatus() {
         val engine = tts
         if (engine == null || !ttsReady) {
-            ttsStatusText.setText(R.string.tts_not_ready)
+            ttsSummaryText.setText(R.string.tts_not_ready)
             return
         }
         val notInstalled = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
@@ -240,11 +239,82 @@ class MainActivity : Activity() {
                 "installedLangs=${langs.joinToString()}",
         )
 
-        ttsStatusText.text =
-            if (langs.isEmpty()) {
-                getString(R.string.tts_no_voices)
-            } else {
-                getString(R.string.tts_voices, langs.joinToString(", "))
-            }
+        if (langs.isEmpty()) {
+            ttsSummaryText.setText(R.string.tts_no_voices)
+            ttsVoiceList.removeAllViews()
+        } else {
+            ttsSummaryText.text =
+                getString(R.string.tts_summary, installed.size, langs.size)
+            renderTtsVoices(installed)
+        }
     }
+
+    /** Renders the installed on-device STT languages as colored chips. */
+    private fun renderSttLanguages(installed: List<String>) {
+        sttLanguageChips.removeAllViews()
+        val label = secondaryLabel(getString(R.string.stt_installed_label))
+        sttLanguageChips.addView(label)
+        if (installed.isEmpty()) {
+            sttLanguageChips.addView(secondaryLabel(getString(R.string.no_languages_installed)))
+            return
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        installed.forEach { lang ->
+            val chip = makeChip(lang, R.color.accent_stt)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            lp.marginEnd = dp(8)
+            chip.layoutParams = lp
+            row.addView(chip)
+        }
+        sttLanguageChips.addView(row)
+    }
+
+    /** Renders every offline TTS voice, grouped per language. */
+    private fun renderTtsVoices(voices: List<Voice>) {
+        ttsVoiceList.removeAllViews()
+        val grouped = voices.groupBy { it.locale.toLanguageTag() }.toSortedMap()
+        for ((lang, list) in grouped) {
+            val chip = makeChip("$lang · ${list.size}", R.color.accent_tts)
+            val chipLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            chipLp.topMargin = dp(8)
+            chip.layoutParams = chipLp
+            ttsVoiceList.addView(chip)
+            val names =
+                secondaryLabel(
+                    list.sortedByDescending { it.quality }.joinToString(", ") { it.name },
+                )
+            val namesLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            namesLp.setMargins(dp(4), dp(2), 0, dp(4))
+            names.layoutParams = namesLp
+            ttsVoiceList.addView(names)
+        }
+    }
+
+    private fun secondaryLabel(text: String): TextView =
+        TextView(this).apply {
+            this.text = text
+            setTextColor(resources.getColor(R.color.text_secondary, theme))
+            textSize = 13f
+        }
+
+    private fun makeChip(text: String, colorRes: Int): TextView =
+        TextView(this).apply {
+            this.text = text
+            setTextColor(resources.getColor(R.color.chip_text, theme))
+            setBackgroundResource(R.drawable.chip_bg)
+            backgroundTintList = ColorStateList.valueOf(resources.getColor(colorRes, theme))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            textSize = 13f
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
