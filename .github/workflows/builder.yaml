@@ -145,6 +145,8 @@ jobs:
           architectures: ${{ env.ARCHITECTURES }}
           container-registry-password: ${{ secrets.GITHUB_TOKEN }}
           image-name: ${{ env.IMAGE_NAME }}
+          image-tags: ${{ needs.init.outputs.tags }}
+          skip-existing: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
 
   github_release:
     name: Create GitHub Release
@@ -169,5 +171,3 @@ jobs:
             "android-wyoming-bridge-${GITHUB_REF_NAME}.apk" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes
-          image-tags: ${{ needs.init.outputs.tags }}
-          skip-existing: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
