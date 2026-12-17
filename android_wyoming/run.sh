@@ -61,6 +61,28 @@ adb_serials() {
 }
 
 # ------------------------------------------------------------------------------
+# USB-level hint: a phone with USB debugging disabled still enumerates on USB
+# (MTP/charge mode) but never appears in `adb devices`. usb_hint.py scans
+# sysfs for known Android vendors and reports why a connected phone is not
+# usable. Logged only when the hint set changes, to keep the log clean.
+# ------------------------------------------------------------------------------
+last_usb_hint="__init__"
+
+check_usb_hints() {
+    local summary
+    summary="$(python3 /usb_hint.py --summary 2>/dev/null || true)"
+    if [[ "${summary}" == "${last_usb_hint}" ]]; then
+        return 0
+    fi
+    last_usb_hint="${summary}"
+    if [[ -n "${summary}" ]]; then
+        while IFS= read -r line; do
+            bashio::log.warning "USB: ${line}"
+        done <<<"${summary}"
+    fi
+}
+
+# ------------------------------------------------------------------------------
 # Wait until adb reports at least one phone with status "device".
 # ------------------------------------------------------------------------------
 wait_for_device() {
@@ -69,6 +91,7 @@ wait_for_device() {
             bashio::log.info "Android device(s) connected"
             return 0
         fi
+        check_usb_hints
         local states
         states="$(adb devices | awk 'NR>1 && NF>=2 {print $2}' | sort | uniq -c | tr '\n' ';')"
         if [[ -n "${states}" ]]; then
@@ -360,6 +383,10 @@ while true; do
     # Hot-plug: reconcile the device set (provisions new phones, drops
     # vanished ones) without touching the other active devices.
     sync_devices
+
+    # Phones visible on USB but not usable via ADB (USB debugging off /
+    # not authorized): log actionable hints on change.
+    check_usb_hints
 
     # Router died?
     if ! router_alive; then

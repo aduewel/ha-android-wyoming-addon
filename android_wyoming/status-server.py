@@ -33,6 +33,8 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import usb_hint
+
 WYOMING_HOST = "127.0.0.1"
 STT_PORT = 10300
 TTS_PORT = 10200
@@ -468,6 +470,7 @@ def collect():
         "tts_up": False,
         "stt_languages": [],
         "tts_voices": [],
+        "usb_hints": [],
     }
 
     router_state = _read_router_state()
@@ -523,6 +526,13 @@ def collect():
         if v["id"] and v["id"] not in seen:
             seen.add(v["id"])
             status["tts_voices"].append(v)
+
+    # Phones physically connected on USB but not usable via ADB (USB
+    # debugging off / not authorized): surfaced as a warning card.
+    try:
+        status["usb_hints"] = usb_hint.scan()
+    except Exception:
+        status["usb_hints"] = []
     return status
 
 
@@ -620,6 +630,36 @@ def render_html(status):
             '<div class="muted">No device connected</div></div>'
         )
 
+    # Warning card for phones visible on USB but not usable via ADB.
+    hint_rows = []
+    for h in status.get("usb_hints", []):
+        if h.get("status") == "ok":
+            continue
+        name = h.get("product") or h.get("vendor") or h.get("usb_id") or "Android device"
+        if h.get("status") == "no_adb_interface":
+            msg = (
+                "USB debugging appears to be <b>OFF</b> — enable it under "
+                "<b>Settings → System → Developer options → USB debugging</b>, "
+                "then confirm the allow prompt on the phone."
+            )
+        else:
+            msg = (
+                "Connected but <b>not authorized</b> — confirm the "
+                "“Allow USB debugging?” prompt on the phone "
+                "(tick “Always allow from this computer”)."
+            )
+        hint_rows.append(
+            f'<div style="margin-top:8px"><b>{html.escape(name)}</b> '
+            f'<span class="muted">({html.escape(str(h.get("usb_id", "")))})</span>'
+            f'<div class="muted" style="margin-top:2px">{msg}</div></div>'
+        )
+    hint_card = ""
+    if hint_rows:
+        hint_card = (
+            '<div class="card" style="border-left:4px solid #e65100">'
+            "<h2>USB devices without ADB</h2>" + "".join(hint_rows) + "</div>"
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -659,6 +699,7 @@ def render_html(status):
     <div class="svc muted" style="margin-top:8px">{' &nbsp; '.join(svc)}</div>
   </div>
   {device_cards}
+  {hint_card}
   <div class="card">
     <h2>Compatibility &amp; Performance Benchmark</h2>
     <button id="bench-btn" class="btn" onclick="runBenchmark(null)">Run Benchmark (all devices)</button>
