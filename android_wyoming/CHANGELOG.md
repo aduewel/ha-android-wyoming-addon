@@ -1,3 +1,9 @@
+## 1.3.5
+
+- Add optional **Supertonic 3 INT8** on-device TTS (`sherpa-onnx` v2.0.4, Apache-2.0) alongside Google TTS, controlled via `enable_supertonic` in the add-on config and selectable in Home Assistant via `supertonic-de-DE-s0..s9` / `supertonic-en-US-s0..s9` (#26, #64).
+- Strip inline expression tags (`<laugh>`, `<breath>`, `<sigh>`) before Google TTS synthesis while preserving them for Supertonic 3.
+- Add Supertonic 3 INT8 benchmarks (Pixel 10 Pro XL & Pixel 8 Pro) and DE/EN audio samples under `docs/findings/` (#61–#63).
+
 ## 1.3.4
 
 - Watchdog (`run.sh`): restart `BridgeService` automatically when `pidof dev.local.wyomingbridge` is empty, run `expose_adb_port` check before `sync_devices`, and silence bare `adb forward` port output (#51, #52).
