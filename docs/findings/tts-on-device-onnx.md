@@ -21,6 +21,15 @@ Related issue: [#26](https://github.com/aduewel/ha-android-wyoming-addon/issues/
 | **Piper Thorsten Medium INT8** (`cpu`, 4 threads) | 18 MB | `1355 ms` | **`620–654 ms`** (cold `2053 ms`) | `3.10–3.25 s` | **`0.200–0.206`** | `~163 MB` |
 | **Piper Thorsten Medium INT8** (`nnapi`, 4 threads) | 18 MB | `1797 ms` | Native crash | — | — | — |
 
+### Thread Count Comparison (Piper Thorsten Medium INT8, CPU, 3 warm runs each, ~3.0–3.25 s audio)
+
+| `numThreads` | Init | Warm Wall Time | Warm CPU Time | RTF |
+|---|---|---|---|---|
+| `2` | `1325 ms` | `657–676 ms` | **`1059–1152 ms`** | `0.208–0.217` |
+| `4` | `1403 ms` | **`617–629 ms`** | `1636–1669 ms` | `0.194–0.204` |
+
+`numThreads = 2` is the better efficiency sweet spot (~35% less CPU time at only ~40–50 ms higher wall latency).
+
 ---
 
 ## 2. Key Takeaways
