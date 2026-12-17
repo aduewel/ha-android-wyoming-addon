@@ -19,6 +19,7 @@ import android.widget.TextView
 import dev.local.wyomingbridge.model.ModelManager
 import dev.local.wyomingbridge.wyoming.BridgeStats
 import dev.local.wyomingbridge.wyoming.VoiceNaming
+import java.util.Locale
 
 /**
  * Status screen: shows whether the STT/TTS bridge service is running, lists
@@ -303,7 +304,7 @@ class MainActivity : Activity() {
         sttLanguageChips.addView(row)
     }
 
-    /** Renders every offline TTS voice, grouped per language. */
+    /** Renders every offline TTS voice, grouped per language, with a preview button. */
     private fun renderTtsVoices(voices: List<Voice>) {
         ttsVoiceList.removeAllViews()
         val grouped = voices.groupBy { it.locale.toLanguageTag() }.toSortedMap()
@@ -316,21 +317,57 @@ class MainActivity : Activity() {
             chipLp.topMargin = dp(8)
             chip.layoutParams = chipLp
             ttsVoiceList.addView(chip)
-            val names =
-                secondaryLabel(
-                    list.sortedByDescending { it.quality }.joinToString(", ") {
-                        VoiceNaming.description(it)
-                    },
-                )
-            val namesLp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-            namesLp.setMargins(dp(4), dp(2), 0, dp(4))
-            names.layoutParams = namesLp
-            ttsVoiceList.addView(names)
+            for (voice in list.sortedByDescending { it.quality }) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(2), 0, dp(2))
+                }
+                val label = secondaryLabel(VoiceNaming.description(voice)).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    )
+                }
+                val playBtn = Button(this).apply {
+                    text = "▶"
+                    textSize = 11f
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    setOnClickListener { previewVoice(voice) }
+                }
+                row.addView(label)
+                row.addView(playBtn)
+                ttsVoiceList.addView(row)
+            }
         }
     }
+
+    private fun previewVoice(voice: Voice) {
+        val engine = tts
+        if (engine == null || !ttsReady) return
+        engine.voice = voice
+        engine.speak(samplePhraseFor(voice.locale), TextToSpeech.QUEUE_FLUSH, null, "preview")
+    }
+
+    private fun samplePhraseFor(locale: Locale): String =
+        when (locale.language.lowercase()) {
+            "de" -> "Hallo, dies ist eine Vorschau dieser deutschen Stimme."
+            "en" -> "Hello, this is a preview of this English voice."
+            "fr" -> "Bonjour, ceci est un aperçu de cette voix française."
+            "es" -> "Hola, esta es una vista previa de esta voz."
+            "it" -> "Ciao, questa è un'anteprima di questa voce."
+            "nl" -> "Hallo, dit is een voorbeeld van deze stem."
+            "pl" -> "Cześć, to jest podgląd tego głosu."
+            "pt" -> "Olá, esta é uma prévia desta voz."
+            "ru" -> "Привет, это пример этого голоса."
+            "tr" -> "Merhaba, bu sesin bir önizlemesidir."
+            else -> "Hello, this is a voice preview."
+        }
 
     private fun secondaryLabel(text: String): TextView =
         TextView(this).apply {

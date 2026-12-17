@@ -307,6 +307,95 @@ def _pick_voice_for_lang(tts_voices, lang):
     return matches[0]["id"]
 
 
+def _synthesize_pcm(text, voice_id=None, tts_port=TTS_PORT, timeout=15):
+    """Synthesize text via Wyoming TTS and return (pcm, rate, width, channels, ttfb_ms, total_ms, chunks, dups)."""
+    pcm = bytearray()
+    chunks = []
+    rate = 24000
+    width = 2
+    channels = 1
+    ttfb_ms = None
+    total_ms = None
+    t0 = time.monotonic()
+    with socket.create_connection((WYOMING_HOST, tts_port), timeout=timeout) as s:
+        s.settimeout(timeout)
+        f = s.makefile("rb")
+        synth_data = {"text": text}
+        if voice_id:
+            synth_data["voice"] = {"name": voice_id}
+        _wyoming_send(s, "synthesize", synth_data)
+        while True:
+            etype, data, payload = _wyoming_read(f)
+            if etype is None:
+                raise RuntimeError("EOF before audio-stop")
+            if etype == "audio-start":
+                ttfb_ms = round((time.monotonic() - t0) * 1000)
+                rate = data.get("rate", 24000)
+                width = data.get("width", 2)
+                channels = data.get("channels", 1)
+            elif etype == "audio-chunk":
+                pcm.extend(payload)
+                chunks.append(payload)
+            elif etype == "audio-stop":
+                total_ms = round((time.monotonic() - t0) * 1000)
+                break
+            elif etype == "error":
+                raise RuntimeError(data.get("text", "TTS error"))
+    nz = [hashlib.md5(c).hexdigest() for c in chunks if any(b != 0 for b in c)]
+    dups = len(nz) - len(set(nz))
+    return bytes(pcm), rate, width, channels, ttfb_ms, total_ms, len(chunks), dups
+
+
+def _pcm_to_wav(pcm_bytes, rate=24000, width=2, channels=1):
+    """Wrap raw PCM bytes in a standard 44-byte RIFF/WAVE header."""
+    byte_rate = rate * channels * width
+    block_align = channels * width
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + len(pcm_bytes),
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        channels,
+        rate,
+        byte_rate,
+        block_align,
+        width * 8,
+        b"data",
+        len(pcm_bytes),
+    )
+    return header + pcm_bytes
+
+
+def _preview_phrase(lang):
+    if lang in BENCHMARK_PHRASES:
+        return BENCHMARK_PHRASES[lang]
+    prefix = (lang or "").split("-")[0].lower()
+    for k, phrase in BENCHMARK_PHRASES.items():
+        if k.split("-")[0].lower() == prefix:
+            return phrase
+    return "Hello, this is a voice preview."
+
+
+def synthesize_preview(serial=None, voice_id=None, lang=None):
+    """Synthesize a short sample phrase in the requested voice and return WAV bytes."""
+    tts_port = TTS_PORT
+    if serial:
+        for entry in _read_registry():
+            if entry.get("serial") == serial and entry.get("tts_port"):
+                tts_port = entry["tts_port"]
+                break
+    phrase = _preview_phrase(lang)
+    pcm, rate, width, channels, _, _, _, _ = _synthesize_pcm(
+        phrase, voice_id=voice_id, tts_port=tts_port
+    )
+    if not pcm:
+        raise RuntimeError("Empty audio returned")
+    return _pcm_to_wav(pcm, rate=rate, width=width, channels=channels)
+
+
 def _benchmark_one(lang, phrase, voice_id=None, stt_port=STT_PORT, tts_port=TTS_PORT):
     res = {
         "language": lang,
@@ -321,40 +410,17 @@ def _benchmark_one(lang, phrase, voice_id=None, stt_port=STT_PORT, tts_port=TTS_
         "stt_ms": None,
         "stt_transcript": "",
     }
-    pcm = bytearray()
+    pcm = b""
     try:
-        t0 = time.monotonic()
-        with socket.create_connection((WYOMING_HOST, tts_port), timeout=15) as s:
-            s.settimeout(15)
-            f = s.makefile("rb")
-            synth_data = {"text": phrase}
-            if voice_id:
-                synth_data["voice"] = {"name": voice_id}
-            _wyoming_send(s, "synthesize", synth_data)
-            chunks = []
-            while True:
-                etype, data, payload = _wyoming_read(f)
-                if etype is None:
-                    raise RuntimeError("EOF before audio-stop")
-                if etype == "audio-start":
-                    res["tts_ttfb_ms"] = round((time.monotonic() - t0) * 1000)
-                    res["tts_rate"] = data.get("rate", 24000)
-                elif etype == "audio-chunk":
-                    pcm.extend(payload)
-                    chunks.append(payload)
-                elif etype == "audio-stop":
-                    res["tts_total_ms"] = round((time.monotonic() - t0) * 1000)
-                    res["tts_chunks"] = len(chunks)
-                    nz = [
-                        hashlib.md5(c).hexdigest()
-                        for c in chunks
-                        if any(b != 0 for b in c)
-                    ]
-                    res["tts_dups"] = len(nz) - len(set(nz))
-                    res["tts_ok"] = len(pcm) > 0
-                    break
-                elif etype == "error":
-                    raise RuntimeError(data.get("text", "TTS error"))
+        pcm, rate, _, _, ttfb_ms, total_ms, n_chunks, dups = _synthesize_pcm(
+            phrase, voice_id=voice_id, tts_port=tts_port
+        )
+        res["tts_ttfb_ms"] = ttfb_ms
+        res["tts_total_ms"] = total_ms
+        res["tts_rate"] = rate
+        res["tts_chunks"] = n_chunks
+        res["tts_dups"] = dups
+        res["tts_ok"] = len(pcm) > 0
     except Exception as e:
         res["tts_error"] = str(e)
 
@@ -673,10 +739,16 @@ def _device_card(dev):
     tts_blocks = []
     for lang in sorted(by_lang):
         voices = sorted(by_lang[lang], key=lambda v: -v.get("quality", 0))
-        names = ", ".join(html.escape(v["name"]) for v in voices)
+        buttons = "".join(
+            f'<button class="btn sec" style="padding:2px 8px;font-size:12px;margin:3px 6px 3px 0" '
+            f'data-serial="{serial}" data-voice="{html.escape(str(v.get("id", "")))}" '
+            f'data-lang="{html.escape(str(lang))}" onclick="previewVoice(this)">'
+            f'▶ {html.escape(v["name"])}</button>'
+            for v in voices
+        )
         tts_blocks.append(
             f'<div class="lang">{_chip(f"{lang} · {len(voices)}", "#0d47a1")}'
-            f'<div class="names">{names}</div></div>'
+            f'<div class="names">{buttons}</div></div>'
         )
     tts_html = "".join(tts_blocks) or '<span class="muted">none installed</span>'
 
@@ -881,9 +953,13 @@ def render_html(status):
       }}
       const ttsBlocks = Object.keys(byLang).sort().map((lang) => {{
         const voices = byLang[lang].slice().sort((a, b) => (b.quality || 0) - (a.quality || 0));
-        const names = voices.map((v) => esc(v.name)).join(', ');
+        const buttons = voices.map((v) =>
+          '<button class="btn sec" style="padding:2px 8px;font-size:12px;margin:3px 6px 3px 0" ' +
+          'data-serial="' + esc(serial) + '" data-voice="' + esc(v.id || '') + '" ' +
+          'data-lang="' + esc(lang) + '" onclick="previewVoice(this)">▶ ' + esc(v.name) + '</button>'
+        ).join('');
         return '<div class="lang">' + chip(lang + ' · ' + voices.length, '#0d47a1') +
-          '<div class="names">' + names + '</div></div>';
+          '<div class="names">' + buttons + '</div></div>';
       }});
       const ttsHtml = ttsBlocks.join('') || '<span class="muted">none installed</span>';
 
@@ -1039,6 +1115,27 @@ def render_html(status):
       navigator.clipboard.writeText(document.getElementById('bench-md').textContent);
       document.getElementById('bench-status').textContent = 'Copied!';
     }}
+
+    let previewAudio = null;
+    function previewVoice(btn) {{
+      if (previewAudio) {{
+        previewAudio.pause();
+        previewAudio = null;
+      }}
+      const serial = btn.dataset.serial || '';
+      const voice = btn.dataset.voice || '';
+      const lang = btn.dataset.lang || '';
+      const url = 'tts-preview?serial=' + encodeURIComponent(serial) +
+        '&voice=' + encodeURIComponent(voice) +
+        '&lang=' + encodeURIComponent(lang);
+      btn.disabled = true;
+      const audio = new Audio(url);
+      previewAudio = audio;
+      const reset = () => {{ btn.disabled = false; }};
+      audio.addEventListener('ended', reset);
+      audio.addEventListener('error', reset);
+      audio.play().catch(reset);
+    }}
   </script>
 </body>
 </html>
@@ -1046,9 +1143,9 @@ def render_html(status):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, body, ctype):
-        raw = body.encode("utf-8")
-        self.send_response(200)
+    def _send(self, body, ctype, status=200):
+        raw = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
@@ -1058,6 +1155,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/status.json"):
             self._send(json.dumps(get_status()), "application/json")
+        elif self.path.startswith("/tts-preview"):
+            q = self._query_params()
+            try:
+                wav = synthesize_preview(
+                    serial=q.get("serial", [None])[0],
+                    voice_id=q.get("voice", [None])[0],
+                    lang=q.get("lang", [None])[0],
+                )
+                self._send(wav, "audio/wav")
+            except Exception as e:
+                self._send(json.dumps({"error": str(e)}), "application/json", status=502)
         elif self.path.startswith("/benchmark"):
             self._send(json.dumps(run_benchmark(self._serial_param())), "application/json")
         else:
@@ -1069,9 +1177,12 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
-    def _serial_param(self):
+    def _query_params(self):
         query = urllib.parse.urlparse(self.path).query
-        return urllib.parse.parse_qs(query).get("serial", [None])[0]
+        return urllib.parse.parse_qs(query)
+
+    def _serial_param(self):
+        return self._query_params().get("serial", [None])[0]
 
     def log_message(self, fmt, *args):  # keep the add-on log clean
         pass
