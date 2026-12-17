@@ -22,8 +22,10 @@ class SupertonicTtsEngineTest {
     @Test
     fun stripsExpressionTagsForGoogleTtsFallback() {
         assertEquals(
-            "Hallo, das freut mich sehr!",
-            SupertonicTtsEngine.stripExpressionTags("Hallo, <laugh> das freut mich <breath> sehr! <sigh>"),
+            "Hallo, das freut mich sehr! Oh, Moment.",
+            SupertonicTtsEngine.stripExpressionTags(
+                "<breath> Hallo, <laugh> das freut mich <sigh> sehr! <surprise> <scream> <throatclear> <sad> <angry> <cough> <yawn> Oh, Moment.",
+            ),
         )
         assertEquals(
             "Normal text.",

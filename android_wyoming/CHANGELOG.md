@@ -1,3 +1,8 @@
+## 1.3.6
+
+- Strip all 10 Supertonic 3 inline expression tags (`<laugh>`, `<sigh>`, `<breath>`, `<surprise>`, `<scream>`, `<throatclear>`, `<sad>`, `<angry>`, `<cough>`, `<yawn>`) before Google TTS synthesis (`SupertonicTtsEngine.kt`).
+- Document `enable_supertonic`, all 10 supported expression tags, and automatic Google TTS tag stripping in `README.md`.
+
 ## 1.3.5
 
 - Add optional **Supertonic 3 INT8** on-device TTS (`sherpa-onnx` v2.0.4, Apache-2.0) alongside Google TTS, controlled via `enable_supertonic` in the add-on config and selectable in Home Assistant via `supertonic-de-DE-s0..s9` / `supertonic-en-US-s0..s9` (#26, #64).
