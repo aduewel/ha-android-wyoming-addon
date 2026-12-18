@@ -1,3 +1,7 @@
+## 1.3.7
+
+- Enable `RecognizerIntent.EXTRA_ENABLE_FORMATTING` (`FORMATTING_OPTIMIZE_LATENCY`) in `SttHandler` (live recognition and `testMic` diagnostic) for automatic punctuation and capitalization on Android 13+ (#68).
+
 ## 1.3.6
 
 - Strip all 10 Supertonic 3 inline expression tags (`<laugh>`, `<sigh>`, `<breath>`, `<surprise>`, `<scream>`, `<throatclear>`, `<sad>`, `<angry>`, `<cough>`, `<yawn>`) before Google TTS synthesis (`SupertonicTtsEngine.kt`).
