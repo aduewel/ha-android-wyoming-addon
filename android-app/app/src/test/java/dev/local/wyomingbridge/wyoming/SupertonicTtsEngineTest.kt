@@ -24,7 +24,13 @@ class SupertonicTtsEngineTest {
         assertEquals(
             "Hallo, das freut mich sehr! Oh, Moment.",
             SupertonicTtsEngine.stripExpressionTags(
-                "<breath> Hallo, <laugh> das freut mich <sigh> sehr! <surprise> <scream> <throatclear> <sad> <angry> <cough> <yawn> Oh, Moment.",
+                "<breath> Hallo, <laugh> das freut mich <sigh> sehr! </laugh> <surprise> <scream> <throatclear> <sad> <angry> <cough> <yawn> <breath/> Oh, Moment.",
+            ),
+        )
+        assertEquals(
+            "<laugh> Warum können Geister so schlecht lügen?",
+            SupertonicTtsEngine.stripClosingExpressionTags(
+                "<laugh> Warum können Geister so schlecht lügen? </laugh>",
             ),
         )
         assertEquals(

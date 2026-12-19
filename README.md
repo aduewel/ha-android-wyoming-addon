@@ -154,8 +154,22 @@ the start or end of a sentence):
 `<sad>`, `<angry>`, `<cough>`, `<yawn>`
 
 If your Assist LLM prompt emits any of these tags, the Android app
-automatically strips all 10 tags before falling back to Google TTS voices so
-they are never spoken literally and do not interfere with Google TTS output.
+automatically strips all 10 tags (including accidental closing tags like
+`</laugh>`) before falling back to Google TTS voices so they are never spoken
+literally and do not interfere with Google TTS output. Closing tags are also
+stripped before Supertonic 3 synthesis.
+
+Example Assist system prompt snippet:
+
+```text
+For natural speech synthesis (Supertonic TTS), you may sparingly insert only
+these exact standalone inline tags (preferably at the start or end of a
+sentence) where emotionally fitting: <laugh>, <sigh>, <breath>, <surprise>,
+<scream>, <throatclear>, <sad>, <angry>, <cough>, <yawn>.
+These are standalone tokens, NOT XML/HTML pairs: NEVER output closing tags
+like </laugh> or </sigh>, and do not invent any other tags, stage directions,
+or markdown.
+```
 
 ### Airplane mode and ADB access
 

@@ -29,7 +29,12 @@ object SupertonicTtsEngine {
     private val ADVERTISED_LOCALES = listOf("de-DE", "en-US")
     private val EXPRESSION_TAG_REGEX =
         Regex(
-            "<(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)>",
+            "</?(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)\\s*/?>",
+            RegexOption.IGNORE_CASE,
+        )
+    private val CLOSING_EXPRESSION_TAG_REGEX =
+        Regex(
+            "</(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)\\s*>",
             RegexOption.IGNORE_CASE,
         )
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
@@ -71,12 +76,19 @@ object SupertonicTtsEngine {
     }
 
     /**
-     * Strips all 10 Supertonic inline expression tags (`<laugh>`, `<sigh>`, `<breath>`,
-     * `<surprise>`, `<scream>`, `<throatclear>`, `<sad>`, `<angry>`, `<cough>`, `<yawn>`)
-     * before passing text to Google TTS so they are not spoken literally.
+     * Strips all 10 Supertonic inline expression tags (including accidental closing
+     * or self-closing variants like `</laugh>` / `<breath/>`) before passing text
+     * to Google TTS so they are not spoken literally.
      */
     fun stripExpressionTags(text: String): String =
         EXPRESSION_TAG_REGEX.replace(text, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+
+    /**
+     * Strips accidental closing tags (`</laugh>`, `</sigh>`, etc.) before passing
+     * text to Supertonic 3, keeping valid standalone tags intact.
+     */
+    fun stripClosingExpressionTags(text: String): String =
+        CLOSING_EXPRESSION_TAG_REGEX.replace(text, " ").replace(MULTI_SPACE_REGEX, " ").trim()
 
     fun buildVoiceEntries(): List<JSONObject> =
         buildList {
@@ -150,8 +162,9 @@ object SupertonicTtsEngine {
         val format = JSONObject().put("rate", rate).put("width", 2).put("channels", 1)
 
         try {
+            val cleanText = stripClosingExpressionTags(text)
             val genCfg = GenerationConfig(sid = sid, speed = 1.0f, numSteps = NUM_STEPS, extra = mapOf("lang" to lang))
-            tts.generateWithConfigAndCallback(text = text, config = genCfg) { samples ->
+            tts.generateWithConfigAndCallback(text = cleanText, config = genCfg) { samples ->
                 if (samples.isEmpty()) return@generateWithConfigAndCallback 1
                 if (firstAudioNs == 0L) {
                     firstAudioNs = System.nanoTime()
