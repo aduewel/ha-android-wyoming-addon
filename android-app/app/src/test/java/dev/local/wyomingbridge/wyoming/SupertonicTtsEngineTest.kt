@@ -52,7 +52,9 @@ class SupertonicTtsEngineTest {
     @Test
     fun validatesRealTimeRtfThresholdAndBenchmarkJson() {
         assertTrue(SupertonicTtsEngine.isRealTimeRtf(0.35f))
-        assertTrue(SupertonicTtsEngine.isRealTimeRtf(0.99f))
+        assertTrue(SupertonicTtsEngine.isRealTimeRtf(0.79f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(0.8f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(0.95f))
         assertFalse(SupertonicTtsEngine.isRealTimeRtf(1.0f))
         assertFalse(SupertonicTtsEngine.isRealTimeRtf(1.42f))
         assertFalse(SupertonicTtsEngine.isRealTimeRtf(0f))

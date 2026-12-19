@@ -148,7 +148,7 @@ mode).
 
 After installation, each phone runs a one-time **on-device real-time self-test**
 (`RTF = synthesis time / audio duration`). Only if the phone is faster than
-real-time (**`RTF < 1.0`**) are the 20 voices (`supertonic-de-DE-s0..s9`,
+real-time (**`RTF < 0.8`**) are the 20 voices (`supertonic-de-DE-s0..s9`,
 `supertonic-en-US-s0..s9`) advertised in Home Assistant. While downloading,
 installing, benchmarking, or if a phone is too slow / fails, the voices stay
 hidden in Home Assistant and the **Status page** shows a live info/warning

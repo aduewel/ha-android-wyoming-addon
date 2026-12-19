@@ -29,7 +29,7 @@ object SupertonicTtsEngine {
     private const val CHUNK_BYTES = 4096
     private const val BENCHMARK_FILE = "benchmark.json"
     private const val BENCHMARK_TEXT = "Hallo, das ist ein kurzer Geschwindigkeitstest für die Sprachausgabe."
-    const val REAL_TIME_RTF_THRESHOLD = 1.0f
+    const val REAL_TIME_RTF_THRESHOLD = 0.8f
 
     const val STATUS_NOT_INSTALLED = "not_installed"
     const val STATUS_PENDING = "pending"
@@ -151,7 +151,8 @@ object SupertonicTtsEngine {
 
     /**
      * Returns true only when all 7 model files exist AND the on-device real-time
-     * self-test passed (`RTF < 1.0`). Until then, Supertonic voices are hidden
+     * self-test passed (`RTF < 0.8`, leaving ~20% headroom against jitter/throttling).
+     * Until then, Supertonic voices are hidden
      * from Home Assistant.
      */
     fun isAvailable(context: Context): Boolean {

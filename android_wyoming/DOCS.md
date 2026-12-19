@@ -88,7 +88,7 @@ to check the USB connection and provisioning state.
 Supertonic 3 INT8 (~122 MB, cached in `/data`) is downloaded and provisioned
 automatically in the background over ADB. Each phone runs a one-time real-time
 self-test; Supertonic voices (`supertonic-de-DE-s0..s9`, `supertonic-en-US-s0..s9`)
-only appear in Home Assistant once **`RTF < 1.0`** passes. Progress and any
+only appear in Home Assistant once **`RTF < 0.8`** passes. Progress and any
 errors/warnings are shown on the Status page along with a **Retry Supertonic**
 button (re-running the Benchmark also re-evaluates Supertonic 3).
 

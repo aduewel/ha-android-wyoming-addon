@@ -833,7 +833,7 @@ def _device_card(dev):
         rtf_txt = f" (RTF {sup_rtf:.2f})" if isinstance(sup_rtf, (int, float)) else ""
         sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 ready" + rtf_txt, "#2E7D32")}</div>'
     elif sup_state in ("pending", "benchmarking"):
-        sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 benchmarking…", "#f57c00")} <span class="muted">Voices appear once RTF &lt; 1.0 passes.</span></div>'
+        sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 benchmarking…", "#f57c00")} <span class="muted">Voices appear once RTF &lt; 0.8 passes.</span></div>'
     elif sup_state == "too_slow":
         rtf_txt = f" (RTF {sup_rtf:.2f})" if isinstance(sup_rtf, (int, float)) else ""
         sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 too slow" + rtf_txt, "#b71c1c")} <span class="muted">Hidden in HA — re-run benchmark or click Retry to re-evaluate.</span></div>'
@@ -923,7 +923,7 @@ def render_html(status):
             f'<div class="card" style="border-left:4px solid {border}">'
             f'<h2>Supertonic 3 TTS</h2>'
             f'<div class="muted">{html.escape(str(sup_global.get("message") or sup_global.get("state")))}</div>'
-            f'<div class="muted" style="margin-top:4px">Supertonic voices stay hidden in Home Assistant until installation and real-time self-test (RTF &lt; 1.0) complete.</div>'
+            f'<div class="muted" style="margin-top:4px">Supertonic voices stay hidden in Home Assistant until installation and real-time self-test (RTF &lt; 0.8) complete.</div>'
             f'</div>'
         )
 
@@ -972,7 +972,7 @@ def render_html(status):
     <h2>Compatibility &amp; Performance Benchmark</h2>
     <button id="bench-btn" class="btn" onclick="runBenchmark(null)">Run Benchmark (all devices)</button>
     <span id="bench-status" class="muted"></span>
-    <div class="muted" style="margin-top:6px; font-size:12px;">Re-running the benchmark also re-evaluates Supertonic 3 real-time eligibility (RTF &lt; 1.0) on each device.</div>
+    <div class="muted" style="margin-top:6px; font-size:12px;">Re-running the benchmark also re-evaluates Supertonic 3 real-time eligibility (RTF &lt; 0.8) on each device.</div>
     <div id="bench-out" style="display:none; margin-top:12px;">
       <div id="bench-summary" style="font-size:13px; line-height:1.6;"></div>
       <pre id="bench-md"></pre>
@@ -1068,7 +1068,7 @@ def render_html(status):
         const rtfTxt = typeof sup.rtf === 'number' ? ' (RTF ' + sup.rtf.toFixed(2) + ')' : '';
         supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 ready' + rtfTxt, '#2E7D32') + '</div>';
       }} else if (sup.status === 'pending' || sup.status === 'benchmarking') {{
-        supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 benchmarking…', '#f57c00') + ' Voices appear once RTF &lt; 1.0 passes.</div>';
+        supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 benchmarking…', '#f57c00') + ' Voices appear once RTF &lt; 0.8 passes.</div>';
       }} else if (sup.status === 'too_slow') {{
         const rtfTxt = typeof sup.rtf === 'number' ? ' (RTF ' + sup.rtf.toFixed(2) + ')' : '';
         supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 too slow' + rtfTxt, '#b71c1c') + ' Hidden in HA — re-run benchmark or click Retry to re-evaluate.</div>';
@@ -1121,7 +1121,7 @@ def render_html(status):
       return '<div class="card" style="border-left:4px solid ' + border + '">' +
         '<h2>Supertonic 3 TTS</h2>' +
         '<div class="muted">' + esc(sup.message || sup.state) + '</div>' +
-        '<div class="muted" style="margin-top:4px">Supertonic voices stay hidden in Home Assistant until installation and real-time self-test (RTF &lt; 1.0) complete.</div>' +
+        '<div class="muted" style="margin-top:4px">Supertonic voices stay hidden in Home Assistant until installation and real-time self-test (RTF &lt; 0.8) complete.</div>' +
         '</div>';
     }}
 
