@@ -33,9 +33,7 @@ options:
   default_language: "de-DE"
   auto_install_apk: true
   expose_adb_port: false
-  enable_supertonic: false
 schema:
   default_language: "list(de-DE|en-GB|en-US|es-ES|fr-FR|it-IT|nl-NL|pl-PL|pt-BR|pt-PT|ru-RU|tr-TR)"
   auto_install_apk: bool
   expose_adb_port: bool
-  enable_supertonic: bool

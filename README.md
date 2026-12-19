@@ -138,14 +138,22 @@ internet access:
 | `default_language` | string | `de-DE` | Preferred STT/TTS language |
 | `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone automatically |
 | `expose_adb_port` | bool | `false` | Also expose the ADB server on port 5037 (see below) |
-| `enable_supertonic` | bool | `false` | Download (~122 MB, cached in `/data`) and provision Supertonic 3 INT8 on-device TTS voices (`supertonic-de-DE-s0..s9`, `supertonic-en-US-s0..s9`) |
 
-### Optional Supertonic 3 TTS & expression tags
+### Automatic Supertonic 3 TTS & expression tags
 
-When `enable_supertonic` is enabled, the add-on provisions the Apache-2.0
-**Supertonic 3 INT8** model over ADB (so it also works with the phone in airplane
-mode) and exposes `supertonic-de-DE-s0..s9` and `supertonic-en-US-s0..s9`
-alongside Google TTS in Home Assistant's voice picker.
+The add-on automatically downloads (~122 MB, cached in `/data`) and provisions
+the Apache-2.0 **Supertonic 3 INT8** model over ADB in the background (so it
+does not delay Google STT/TTS startup and works with the phone in airplane
+mode).
+
+After installation, each phone runs a one-time **on-device real-time self-test**
+(`RTF = synthesis time / audio duration`). Only if the phone is faster than
+real-time (**`RTF < 1.0`**) are the 20 voices (`supertonic-de-DE-s0..s9`,
+`supertonic-en-US-s0..s9`) advertised in Home Assistant. While downloading,
+installing, benchmarking, or if a phone is too slow / fails, the voices stay
+hidden in Home Assistant and the **Status page** shows a live info/warning
+banner with a **Retry Supertonic** button (re-running the compatibility
+benchmark also re-evaluates Supertonic 3).
 
 Supertonic 3 supports 10 inline paralinguistic expression tags (best placed at
 the start or end of a sentence):

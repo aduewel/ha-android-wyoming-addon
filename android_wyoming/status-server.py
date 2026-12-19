@@ -38,6 +38,8 @@ import usb_hint
 WYOMING_HOST = "127.0.0.1"
 STT_PORT = 10300
 TTS_PORT = 10200
+SUPERTONIC_STATUS_FILE = "/tmp/supertonic_status.json"
+PACKAGE = "dev.local.wyomingbridge"
 REGISTRY_PATH = "/tmp/wyoming_devices.json"
 ROUTER_STATE_PATH = "/tmp/wyoming_router_state.json"
 CACHE_TTL = 8  # seconds
@@ -574,8 +576,47 @@ def _benchmark_device(device):
     }
 
 
+def _read_supertonic_status():
+    try:
+        with open(SUPERTONIC_STATUS_FILE) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _read_device_supertonic(serial):
+    raw = _adb(serial, "shell", f"run-as {PACKAGE} cat files/supertonic/benchmark.json")
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def rebenchmark_supertonic(serial=None):
+    """Clear cached Supertonic benchmark result(s) and trigger re-evaluation."""
+    devices = _read_registry()
+    if serial:
+        devices = [d for d in devices if d.get("serial") == serial]
+    triggered = []
+    for dev in devices:
+        dev_serial = dev.get("serial", "")
+        if not dev_serial:
+            continue
+        _adb(dev_serial, "shell", f"run-as {PACKAGE} rm -f files/supertonic/benchmark.json")
+        # Calling describe on the phone's TTS port triggers runSelfTestIfNeeded()
+        _describe(dev.get("tts_port") or TTS_PORT)
+        triggered.append(dev_serial)
+    _cache["ts"] = 0.0
+    return {"triggered": triggered}
+
+
 def run_benchmark(serial=None):
     """Benchmark one device (serial) or every connected device sequentially."""
+    rebenchmark_supertonic(serial)
     devices = _read_registry()
     if serial:
         devices = [d for d in devices if d.get("serial") == serial]
@@ -649,6 +690,7 @@ def collect():
         for key, prop in DEVICE_PROPS.items():
             dev_status[key] = _adb(serial, "shell", "getprop", prop)
         dev_status["telemetry"] = collect_device_telemetry(serial)
+        dev_status["supertonic"] = _read_device_supertonic(serial)
 
         stt_info = _describe(entry.get("stt_port") or STT_PORT)
         if stt_info:
@@ -677,6 +719,8 @@ def collect():
         if v["id"] and v["id"] not in seen:
             seen.add(v["id"])
             status["tts_voices"].append(v)
+
+    status["supertonic"] = _read_supertonic_status()
 
     # Phones physically connected on USB but not usable via ADB (USB
     # debugging off / not authorized): surfaced as a warning card.
@@ -781,6 +825,22 @@ def _device_card(dev):
         else ""
     )
 
+    sup = dev.get("supertonic") or {}
+    sup_state = sup.get("status", "")
+    sup_rtf = sup.get("rtf")
+    sup_html = ""
+    if sup_state == "ready":
+        rtf_txt = f" (RTF {sup_rtf:.2f})" if isinstance(sup_rtf, (int, float)) else ""
+        sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 ready" + rtf_txt, "#2E7D32")}</div>'
+    elif sup_state in ("pending", "benchmarking"):
+        sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 benchmarking…", "#f57c00")} <span class="muted">Voices appear once RTF &lt; 1.0 passes.</span></div>'
+    elif sup_state == "too_slow":
+        rtf_txt = f" (RTF {sup_rtf:.2f})" if isinstance(sup_rtf, (int, float)) else ""
+        sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 too slow" + rtf_txt, "#b71c1c")} <span class="muted">Hidden in HA — re-run benchmark or click Retry to re-evaluate.</span></div>'
+    elif sup_state == "failed":
+        err = html.escape(str(sup.get("error") or "unknown error"))
+        sup_html = f'<div class="muted" style="margin-top:4px">{_chip("Supertonic 3 failed", "#b71c1c")} <span class="muted">{err} — click Retry to re-evaluate.</span></div>'
+
     return f"""
   <div class="card">
     <h2>Device {state_chip}</h2>
@@ -788,11 +848,13 @@ def _device_card(dev):
     <div class="muted" style="margin-top:4px">Serial {serial} · STT :{dev.get("stt_port")} · TTS :{dev.get("tts_port")}</div>
     {tel_html}
     <div class="svc" style="margin-top:8px">{up_chip}</div>
+    {sup_html}
     {busy_detail}
     <div style="margin-top:10px"><b class="muted" style="font-size:12px">STT LANGUAGES</b><div style="margin-top:4px">{stt_chips}</div></div>
     <div style="margin-top:10px"><b class="muted" style="font-size:12px">TTS VOICES</b>{tts_html}</div>
     <div style="margin-top:12px">
       <button class="btn sec" onclick="runBenchmark('{serial}')">Benchmark this device</button>
+      <button class="btn sec" onclick="rebenchSupertonic('{serial}')">Retry Supertonic</button>
     </div>
   </div>"""
 
@@ -853,6 +915,18 @@ def render_html(status):
             "<h2>USB devices without ADB</h2>" + "".join(hint_rows) + "</div>"
         )
 
+    sup_global = status.get("supertonic") or {}
+    sup_banner = ""
+    if sup_global.get("state") in ("downloading", "installing", "error"):
+        border = "#b71c1c" if sup_global.get("state") == "error" else "#f57c00"
+        sup_banner = (
+            f'<div class="card" style="border-left:4px solid {border}">'
+            f'<h2>Supertonic 3 TTS</h2>'
+            f'<div class="muted">{html.escape(str(sup_global.get("message") or sup_global.get("state")))}</div>'
+            f'<div class="muted" style="margin-top:4px">Supertonic voices stay hidden in Home Assistant until installation and real-time self-test (RTF &lt; 1.0) complete.</div>'
+            f'</div>'
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -892,11 +966,13 @@ def render_html(status):
     <div id="overview-svc" class="svc muted" style="margin-top:8px">{' &nbsp; '.join(svc)}</div>
   </div>
   <div id="devices-container">{device_cards}</div>
+  <div id="supertonic-container">{sup_banner}</div>
   <div id="hints-container">{hint_card}</div>
   <div class="card">
     <h2>Compatibility &amp; Performance Benchmark</h2>
     <button id="bench-btn" class="btn" onclick="runBenchmark(null)">Run Benchmark (all devices)</button>
     <span id="bench-status" class="muted"></span>
+    <div class="muted" style="margin-top:6px; font-size:12px;">Re-running the benchmark also re-evaluates Supertonic 3 real-time eligibility (RTF &lt; 1.0) on each device.</div>
     <div id="bench-out" style="display:none; margin-top:12px;">
       <div id="bench-summary" style="font-size:13px; line-height:1.6;"></div>
       <pre id="bench-md"></pre>
@@ -913,6 +989,7 @@ def render_html(status):
     let pollInFlight = false;
     let lastDevicesHtml = null;
     let lastHintsHtml = null;
+    let lastSupertonicHtml = null;
 
     function esc(v) {{
       return String(v == null ? '' : v)
@@ -985,17 +1062,33 @@ def render_html(status):
         ? '<div class="muted" style="margin-top:4px">' + telParts.join(' · ') + '</div>'
         : '';
 
+      const sup = dev.supertonic || {{}};
+      let supHtml = '';
+      if (sup.status === 'ready') {{
+        const rtfTxt = typeof sup.rtf === 'number' ? ' (RTF ' + sup.rtf.toFixed(2) + ')' : '';
+        supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 ready' + rtfTxt, '#2E7D32') + '</div>';
+      }} else if (sup.status === 'pending' || sup.status === 'benchmarking') {{
+        supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 benchmarking…', '#f57c00') + ' Voices appear once RTF &lt; 1.0 passes.</div>';
+      }} else if (sup.status === 'too_slow') {{
+        const rtfTxt = typeof sup.rtf === 'number' ? ' (RTF ' + sup.rtf.toFixed(2) + ')' : '';
+        supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 too slow' + rtfTxt, '#b71c1c') + ' Hidden in HA — re-run benchmark or click Retry to re-evaluate.</div>';
+      }} else if (sup.status === 'failed') {{
+        supHtml = '<div class="muted" style="margin-top:4px">' + chip('Supertonic 3 failed', '#b71c1c') + ' ' + esc(sup.error || 'unknown error') + ' — click Retry to re-evaluate.</div>';
+      }}
+
       return '<div class="card">' +
         '<h2>Device ' + stateChip + '</h2>' +
         '<div><b>' + esc(model) + '</b> <span class="muted">(Android ' + esc(android) + ')</span></div>' +
         '<div class="muted" style="margin-top:4px">Serial ' + esc(serial) + ' · STT :' + esc(dev.stt_port) + ' · TTS :' + esc(dev.tts_port) + '</div>' +
         telHtml +
         '<div class="svc" style="margin-top:8px">' + upChip + '</div>' +
+        supHtml +
         busyDetail +
         '<div style="margin-top:10px"><b class="muted" style="font-size:12px">STT LANGUAGES</b><div style="margin-top:4px">' + sttChips + '</div></div>' +
         '<div style="margin-top:10px"><b class="muted" style="font-size:12px">TTS VOICES</b>' + ttsHtml + '</div>' +
         '<div style="margin-top:12px">' +
           '<button class="btn sec" data-serial="' + esc(serial) + '" onclick="runBenchmark(this.dataset.serial)">Benchmark this device</button>' +
+          '<button class="btn sec" data-serial="' + esc(serial) + '" onclick="rebenchSupertonic(this.dataset.serial)">Retry Supertonic</button>' +
         '</div>' +
       '</div>';
     }}
@@ -1022,6 +1115,16 @@ def render_html(status):
         '<h2>USB devices without ADB</h2>' + rows.join('') + '</div>';
     }}
 
+    function renderSupertonicBanner(sup) {{
+      if (!sup || (sup.state !== 'downloading' && sup.state !== 'installing' && sup.state !== 'error')) return '';
+      const border = sup.state === 'error' ? '#b71c1c' : '#f57c00';
+      return '<div class="card" style="border-left:4px solid ' + border + '">' +
+        '<h2>Supertonic 3 TTS</h2>' +
+        '<div class="muted">' + esc(sup.message || sup.state) + '</div>' +
+        '<div class="muted" style="margin-top:4px">Supertonic voices stay hidden in Home Assistant until installation and real-time self-test (RTF &lt; 1.0) complete.</div>' +
+        '</div>';
+    }}
+
     function applyStatus(status) {{
       const devices = status.devices || [];
       document.getElementById('hdr-dot').style.background =
@@ -1040,6 +1143,12 @@ def render_html(status):
       if (devHtml !== lastDevicesHtml) {{
         document.getElementById('devices-container').innerHTML = devHtml;
         lastDevicesHtml = devHtml;
+      }}
+
+      const supBannerHtml = renderSupertonicBanner(status.supertonic);
+      if (supBannerHtml !== lastSupertonicHtml) {{
+        document.getElementById('supertonic-container').innerHTML = supBannerHtml;
+        lastSupertonicHtml = supBannerHtml;
       }}
 
       const hintsHtml = renderHintsCard(status.usb_hints);
@@ -1111,6 +1220,20 @@ def render_html(status):
         benchRunning = false;
       }}
     }}
+    async function rebenchSupertonic(serial) {{
+      const st = document.getElementById('bench-status');
+      st.textContent = 'Triggering Supertonic 3 re-evaluation for ' + (serial || 'all devices') + '...';
+      try {{
+        const url = serial ? 'supertonic-rebench?serial=' + encodeURIComponent(serial) : 'supertonic-rebench';
+        const resp = await fetch(url, {{ method: 'POST' }});
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        st.textContent = 'Supertonic 3 re-evaluation triggered.';
+        setTimeout(pollStatus, 1000);
+      }} catch (e) {{
+        st.textContent = 'Error: ' + e;
+      }}
+    }}
+
     function copyMd() {{
       navigator.clipboard.writeText(document.getElementById('bench-md').textContent);
       document.getElementById('bench-status').textContent = 'Copied!';
@@ -1174,6 +1297,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/benchmark"):
             self._send(json.dumps(run_benchmark(self._serial_param())), "application/json")
+        elif self.path.startswith("/supertonic-rebench"):
+            self._send(json.dumps(rebenchmark_supertonic(self._serial_param())), "application/json")
         else:
             self.send_error(404)
 
