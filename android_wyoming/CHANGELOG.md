@@ -1,3 +1,7 @@
+## 1.3.9
+
+- Fix Supertonic 3 self-test always reporting `"Model files missing"`: `getOrCreate()` now checks `hasModelFiles(context)` instead of `isAvailable(context)` (which requires `status == "ready"` and therefore returned `false` during the self-test).
+
 ## 1.3.8
 
 - **Automatic Supertonic 3 provisioning with `RTF < 0.8` real-time gate:** remove the manual `enable_supertonic` option; download and push Supertonic 3 INT8 (~122 MB, cached in `/data`) asynchronously in the background without blocking Google STT/TTS. Each phone runs a one-time self-test (`files/supertonic/benchmark.json`), and the 20 Supertonic voices only appear in Home Assistant once **`RTF < 0.8`** passes (~20% headroom against jitter/throttling).
