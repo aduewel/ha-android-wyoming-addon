@@ -265,12 +265,14 @@ write_supertonic_status() {
     local state="$1"
     local message="$2"
     local tmp="${SUPERTONIC_STATUS_FILE}.tmp"
-    python3 -c '
+    if python3 -c '
 import json, sys, time
 state, message, path = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(path, "w") as f:
     json.dump({"state": state, "message": message, "updated_at": int(time.time())}, f)
-' "${state}" "${message}" "${tmp}" 2>/dev/null && mv "${tmp}" "${SUPERTONIC_STATUS_FILE}" || true
+' "${state}" "${message}" "${tmp}" 2>/dev/null; then
+        mv "${tmp}" "${SUPERTONIC_STATUS_FILE}" || true
+    fi
 }
 
 sync_supertonic() (
