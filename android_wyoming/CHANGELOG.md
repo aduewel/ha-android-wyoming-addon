@@ -1,3 +1,7 @@
+## 1.3.10
+
+- Fix `wyoming-router.py` dropping `"installed": True` and `"description"` from aggregated TTS voices in `describe` responses (fixes `TypeError: TtsVoice.__init__() missing 1 required positional argument: 'installed'` on Home Assistant Wyoming reload and restores human-readable voice descriptions including Supertonic 3 voices).
+
 ## 1.3.9
 
 - Fix Supertonic 3 self-test always reporting `"Model files missing"`: `getOrCreate()` now checks `hasModelFiles(context)` instead of `isAvailable(context)` (which requires `status == "ready"` and therefore returned `false` during the self-test).

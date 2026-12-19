@@ -185,12 +185,14 @@ def _extract_voices(info):
         for voice in tts.get("voices", []) or []:
             if not voice.get("installed", True):
                 continue
-            voices.append(
-                {
-                    "name": voice.get("name", ""),
-                    "languages": voice.get("languages") or [],
-                }
-            )
+            entry = {
+                "name": voice.get("name", ""),
+                "languages": voice.get("languages") or [],
+                "installed": True,
+            }
+            if voice.get("description"):
+                entry["description"] = voice["description"]
+            voices.append(entry)
     return voices
 
 
@@ -330,7 +332,7 @@ class Router:
                     "attribution": ATTRIBUTION,
                     "installed": True,
                     "voices": [
-                        {**v, "attribution": ATTRIBUTION}
+                        {**v, "installed": True, "attribution": ATTRIBUTION}
                         for v in sorted(voices.values(), key=lambda v: v["name"])
                     ],
                     "supports_synthesize_streaming": False,
