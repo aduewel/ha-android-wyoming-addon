@@ -44,8 +44,10 @@ class SupertonicTtsEngineTest {
         val entries = SupertonicTtsEngine.buildVoiceEntries()
         assertEquals(20, entries.size)
         assertEquals("supertonic-de-DE-s0", entries.first().getString("name"))
-        assertEquals("Supertonic 3 · Voice 0 (de-DE)", entries.first().getString("description"))
+        assertEquals("Supertonic 3 · Female 1 (de-DE)", entries.first().getString("description"))
+        assertEquals("Supertonic 3 · Male 1 (de-DE)", entries[5].getString("description"))
         assertEquals("supertonic-en-US-s9", entries.last().getString("name"))
+        assertEquals("Supertonic 3 · Male 5 (en-US)", entries.last().getString("description"))
         assertTrue(entries.first().getBoolean("installed"))
     }
 
