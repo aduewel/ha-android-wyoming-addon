@@ -281,7 +281,7 @@ object SupertonicTtsEngine {
     @Synchronized
     private fun getOrCreate(context: Context): OfflineTts? {
         cachedTts?.let { return it }
-        if (!isAvailable(context)) return null
+        if (!hasModelFiles(context)) return null
 
         val dir = modelDir(context)
         val t0 = System.nanoTime()
