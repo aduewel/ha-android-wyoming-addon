@@ -12,6 +12,8 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Optional on-device Supertonic 3 INT8 TTS backend powered by sherpa-onnx.
@@ -25,11 +27,33 @@ object SupertonicTtsEngine {
     private const val NUM_THREADS = 2
     private const val NUM_STEPS = 5
     private const val CHUNK_BYTES = 4096
+    private const val BENCHMARK_FILE = "benchmark.json"
+    private const val BENCHMARK_TEXT = "Hallo, das ist ein kurzer Geschwindigkeitstest für die Sprachausgabe."
+    const val REAL_TIME_RTF_THRESHOLD = 0.8f
+
+    const val STATUS_NOT_INSTALLED = "not_installed"
+    const val STATUS_PENDING = "pending"
+    const val STATUS_BENCHMARKING = "benchmarking"
+    const val STATUS_READY = "ready"
+    const val STATUS_TOO_SLOW = "too_slow"
+    const val STATUS_FAILED = "failed"
+
+    data class BenchmarkState(
+        val status: String,
+        val rtf: Float? = null,
+        val error: String? = null,
+        val updatedAt: Long = 0L,
+    )
 
     private val ADVERTISED_LOCALES = listOf("de-DE", "en-US")
     private val EXPRESSION_TAG_REGEX =
         Regex(
-            "<(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)>",
+            "</?(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)\\s*/?>",
+            RegexOption.IGNORE_CASE,
+        )
+    private val CLOSING_EXPRESSION_TAG_REGEX =
+        Regex(
+            "</(?:laugh|sigh|breath|surprise|scream|throatclear|sad|angry|cough|yawn)\\s*>",
             RegexOption.IGNORE_CASE,
         )
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
@@ -46,12 +70,164 @@ object SupertonicTtsEngine {
         )
 
     @Volatile private var cachedTts: OfflineTts? = null
+    private val benchmarkInProgress = AtomicBoolean(false)
 
     fun modelDir(context: Context): File = File(context.filesDir, "supertonic")
 
-    fun isAvailable(context: Context): Boolean {
+    private fun benchmarkFile(context: Context): File = File(modelDir(context), BENCHMARK_FILE)
+
+    fun isRealTimeRtf(rtf: Float?): Boolean =
+        rtf != null && rtf.isFinite() && rtf > 0f && rtf < REAL_TIME_RTF_THRESHOLD
+
+    fun parseBenchmarkJson(raw: String): BenchmarkState? =
+        try {
+            val obj = JSONObject(raw)
+            val status = obj.optString("status").ifEmpty { return null }
+            val rtf = if (obj.has("rtf") && !obj.isNull("rtf")) obj.optDouble("rtf").toFloat() else null
+            val error = if (obj.has("error") && !obj.isNull("error")) obj.optString("error").ifEmpty { null } else null
+            val updatedAt = obj.optLong("updated_at", 0L)
+            BenchmarkState(status = status, rtf = rtf, error = error, updatedAt = updatedAt)
+        } catch (_: Exception) {
+            null
+        }
+
+    fun serializeBenchmarkState(state: BenchmarkState): String =
+        JSONObject()
+            .put("status", state.status)
+            .apply {
+                if (state.rtf != null && state.rtf.isFinite()) put("rtf", state.rtf.toDouble())
+                if (!state.error.isNullOrEmpty()) put("error", state.error)
+            }
+            .put("updated_at", state.updatedAt)
+            .toString()
+
+    fun formatStatusBadge(state: BenchmarkState): String =
+        when (state.status) {
+            STATUS_READY ->
+                if (state.rtf != null) {
+                    String.format(Locale.US, " · Supertonic 3 ready (RTF %.2f)", state.rtf)
+                } else {
+                    " · Supertonic 3 ready"
+                }
+            STATUS_BENCHMARKING -> " · Supertonic 3 benchmarking…"
+            STATUS_PENDING -> " · Supertonic 3 pending benchmark"
+            STATUS_TOO_SLOW ->
+                if (state.rtf != null) {
+                    String.format(Locale.US, " · Supertonic 3 too slow (RTF %.2f)", state.rtf)
+                } else {
+                    " · Supertonic 3 too slow"
+                }
+            STATUS_FAILED -> " · Supertonic 3 failed"
+            else -> ""
+        }
+
+    fun hasModelFiles(context: Context): Boolean {
         val dir = modelDir(context)
         return REQUIRED_FILES.all { File(dir, it).exists() }
+    }
+
+    fun readBenchmarkState(context: Context): BenchmarkState {
+        if (!hasModelFiles(context)) return BenchmarkState(STATUS_NOT_INSTALLED)
+        if (benchmarkInProgress.get()) return BenchmarkState(STATUS_BENCHMARKING)
+        val file = benchmarkFile(context)
+        if (file.exists()) {
+            try {
+                parseBenchmarkJson(file.readText())?.let { return it }
+            } catch (_: Exception) {
+            }
+        }
+        return BenchmarkState(STATUS_PENDING)
+    }
+
+    private fun writeBenchmarkState(context: Context, state: BenchmarkState) {
+        try {
+            val file = benchmarkFile(context)
+            file.parentFile?.mkdirs()
+            file.writeText(serializeBenchmarkState(state))
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist benchmark state", e)
+        }
+    }
+
+    /**
+     * Returns true only when all 7 model files exist AND the on-device real-time
+     * self-test passed (`RTF < 0.8`, leaving ~20% headroom against jitter/throttling).
+     * Until then, Supertonic voices are hidden
+     * from Home Assistant.
+     */
+    fun isAvailable(context: Context): Boolean {
+        if (!hasModelFiles(context)) return false
+        val state = readBenchmarkState(context)
+        return state.status == STATUS_READY && isRealTimeRtf(state.rtf)
+    }
+
+    /**
+     * Triggers an asynchronous one-time real-time benchmark if model files are
+     * installed and no terminal benchmark result exists yet (or `force = true`).
+     */
+    fun runSelfTestIfNeeded(context: Context, force: Boolean = false) {
+        if (!hasModelFiles(context)) return
+        if (!force) {
+            val existing = readBenchmarkState(context)
+            if (existing.status == STATUS_READY || existing.status == STATUS_TOO_SLOW || existing.status == STATUS_FAILED) {
+                return
+            }
+        }
+        if (!benchmarkInProgress.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext
+        Thread(
+            {
+                try {
+                    Log.i(TAG, "Starting Supertonic 3 real-time self-test (force=$force)")
+                    writeBenchmarkState(appCtx, BenchmarkState(STATUS_BENCHMARKING, updatedAt = System.currentTimeMillis()))
+                    val tts = getOrCreate(appCtx)
+                    if (tts == null) {
+                        writeBenchmarkState(
+                            appCtx,
+                            BenchmarkState(STATUS_FAILED, error = "Model files missing", updatedAt = System.currentTimeMillis()),
+                        )
+                        return@Thread
+                    }
+                    val rate = tts.sampleRate()
+                    var totalSamples = 0
+                    val t0 = System.nanoTime()
+                    val genCfg = GenerationConfig(sid = 0, speed = 1.0f, numSteps = NUM_STEPS, extra = mapOf("lang" to "de"))
+                    tts.generateWithConfigAndCallback(text = BENCHMARK_TEXT, config = genCfg) { samples ->
+                        totalSamples += samples.size
+                        1
+                    }
+                    val wallMs = (System.nanoTime() - t0) / 1_000_000.0
+                    val audioMs = if (rate > 0) totalSamples * 1000.0 / rate else 0.0
+                    if (audioMs <= 0.0) {
+                        writeBenchmarkState(
+                            appCtx,
+                            BenchmarkState(STATUS_FAILED, error = "Empty benchmark audio", updatedAt = System.currentTimeMillis()),
+                        )
+                        return@Thread
+                    }
+                    val rtf = (wallMs / audioMs).toFloat()
+                    val now = System.currentTimeMillis()
+                    if (isRealTimeRtf(rtf)) {
+                        Log.i(TAG, String.format(Locale.US, "Supertonic 3 self-test PASSED: RTF=%.3f (wall=%.0fms audio=%.0fms)", rtf, wallMs, audioMs))
+                        writeBenchmarkState(appCtx, BenchmarkState(STATUS_READY, rtf = rtf, updatedAt = now))
+                    } else {
+                        Log.w(TAG, String.format(Locale.US, "Supertonic 3 self-test TOO SLOW: RTF=%.3f (wall=%.0fms audio=%.0fms)", rtf, wallMs, audioMs))
+                        release()
+                        writeBenchmarkState(appCtx, BenchmarkState(STATUS_TOO_SLOW, rtf = rtf, updatedAt = now))
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Supertonic 3 self-test failed", e)
+                    release()
+                    writeBenchmarkState(
+                        appCtx,
+                        BenchmarkState(STATUS_FAILED, error = e.message ?: "Unknown error", updatedAt = System.currentTimeMillis()),
+                    )
+                } finally {
+                    benchmarkInProgress.set(false)
+                }
+            },
+            "supertonic-selftest",
+        ).apply { isDaemon = true }.start()
     }
 
     fun isSupertonicVoice(voiceName: String): Boolean = voiceName.startsWith(VOICE_PREFIX)
@@ -71,12 +247,19 @@ object SupertonicTtsEngine {
     }
 
     /**
-     * Strips all 10 Supertonic inline expression tags (`<laugh>`, `<sigh>`, `<breath>`,
-     * `<surprise>`, `<scream>`, `<throatclear>`, `<sad>`, `<angry>`, `<cough>`, `<yawn>`)
-     * before passing text to Google TTS so they are not spoken literally.
+     * Strips all 10 Supertonic inline expression tags (including accidental closing
+     * or self-closing variants like `</laugh>` / `<breath/>`) before passing text
+     * to Google TTS so they are not spoken literally.
      */
     fun stripExpressionTags(text: String): String =
         EXPRESSION_TAG_REGEX.replace(text, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+
+    /**
+     * Strips accidental closing tags (`</laugh>`, `</sigh>`, etc.) before passing
+     * text to Supertonic 3, keeping valid standalone tags intact.
+     */
+    fun stripClosingExpressionTags(text: String): String =
+        CLOSING_EXPRESSION_TAG_REGEX.replace(text, " ").replace(MULTI_SPACE_REGEX, " ").trim()
 
     fun buildVoiceEntries(): List<JSONObject> =
         buildList {
@@ -150,8 +333,9 @@ object SupertonicTtsEngine {
         val format = JSONObject().put("rate", rate).put("width", 2).put("channels", 1)
 
         try {
+            val cleanText = stripClosingExpressionTags(text)
             val genCfg = GenerationConfig(sid = sid, speed = 1.0f, numSteps = NUM_STEPS, extra = mapOf("lang" to lang))
-            tts.generateWithConfigAndCallback(text = text, config = genCfg) { samples ->
+            tts.generateWithConfigAndCallback(text = cleanText, config = genCfg) { samples ->
                 if (samples.isEmpty()) return@generateWithConfigAndCallback 1
                 if (firstAudioNs == 0L) {
                     firstAudioNs = System.nanoTime()

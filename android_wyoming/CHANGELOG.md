@@ -1,3 +1,9 @@
+## 1.3.8
+
+- **Automatic Supertonic 3 provisioning with `RTF < 0.8` real-time gate:** remove the manual `enable_supertonic` option; download and push Supertonic 3 INT8 (~122 MB, cached in `/data`) asynchronously in the background without blocking Google STT/TTS. Each phone runs a one-time self-test (`files/supertonic/benchmark.json`), and the 20 Supertonic voices only appear in Home Assistant once **`RTF < 0.8`** passes (~20% headroom against jitter/throttling).
+- **Status page:** live Supertonic download/install/error banner, per-device status chip (`ready`, `benchmarking…`, `too slow`, `failed`), and a **Retry Supertonic** button (`POST /supertonic-rebench`). Re-running the compatibility benchmark also re-evaluates Supertonic 3.
+- **Closing expression-tag fix:** strip accidental closing/self-closing tags (e.g. `</laugh>`, `<breath/>`) before Google TTS and closing tags before Supertonic 3; add a copy-paste Assist system prompt snippet to `README.md`.
+
 ## 1.3.7
 
 - Enable `RecognizerIntent.EXTRA_ENABLE_FORMATTING` (`FORMATTING_OPTIMIZE_LATENCY`) in `SttHandler` (live recognition and `testMic` diagnostic) for automatic punctuation and capitalization on Android 13+ (#68).

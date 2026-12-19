@@ -30,6 +30,7 @@ class TtsHandler(
 
     init {
         reinitTts()
+        SupertonicTtsEngine.runSelfTestIfNeeded(context)
     }
 
     private fun reinitTts(
@@ -128,6 +129,7 @@ class TtsHandler(
         return if (SupertonicTtsEngine.isAvailable(context)) {
             googleVoices + SupertonicTtsEngine.buildVoiceEntries()
         } else {
+            SupertonicTtsEngine.runSelfTestIfNeeded(context)
             googleVoices
         }
     }

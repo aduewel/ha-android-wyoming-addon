@@ -84,7 +84,13 @@ to check the USB connection and provisioning state.
 | `default_language` | string | `de-DE` | Preferred STT/TTS language passed to the app |
 | `auto_install_apk` | bool | `true` | Install/update the bridge APK on the phone |
 | `expose_adb_port` | bool | `false` | Also expose the ADB server on port 5037 |
-| `enable_supertonic` | bool | `false` | Download & push Supertonic 3 INT8 (~122 MB, 10 voices, 31 langs) to the phone |
+
+Supertonic 3 INT8 (~122 MB, cached in `/data`) is downloaded and provisioned
+automatically in the background over ADB. Each phone runs a one-time real-time
+self-test; Supertonic voices (`supertonic-de-DE-s0..s9`, `supertonic-en-US-s0..s9`)
+only appear in Home Assistant once **`RTF < 0.8`** passes. Progress and any
+errors/warnings are shown on the Status page along with a **Retry Supertonic**
+button (re-running the Benchmark also re-evaluates Supertonic 3).
 
 ## Notes
 

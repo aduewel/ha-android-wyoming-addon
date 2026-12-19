@@ -24,7 +24,13 @@ class SupertonicTtsEngineTest {
         assertEquals(
             "Hallo, das freut mich sehr! Oh, Moment.",
             SupertonicTtsEngine.stripExpressionTags(
-                "<breath> Hallo, <laugh> das freut mich <sigh> sehr! <surprise> <scream> <throatclear> <sad> <angry> <cough> <yawn> Oh, Moment.",
+                "<breath> Hallo, <laugh> das freut mich <sigh> sehr! </laugh> <surprise> <scream> <throatclear> <sad> <angry> <cough> <yawn> <breath/> Oh, Moment.",
+            ),
+        )
+        assertEquals(
+            "<laugh> Warum können Geister so schlecht lügen?",
+            SupertonicTtsEngine.stripClosingExpressionTags(
+                "<laugh> Warum können Geister so schlecht lügen? </laugh>",
             ),
         )
         assertEquals(
@@ -41,5 +47,31 @@ class SupertonicTtsEngineTest {
         assertEquals("Supertonic 3 · Voice 0 (de-DE)", entries.first().getString("description"))
         assertEquals("supertonic-en-US-s9", entries.last().getString("name"))
         assertTrue(entries.first().getBoolean("installed"))
+    }
+
+    @Test
+    fun validatesRealTimeRtfThresholdAndBenchmarkJson() {
+        assertTrue(SupertonicTtsEngine.isRealTimeRtf(0.35f))
+        assertTrue(SupertonicTtsEngine.isRealTimeRtf(0.79f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(0.8f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(0.95f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(1.0f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(1.42f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(0f))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(null))
+        assertFalse(SupertonicTtsEngine.isRealTimeRtf(Float.NaN))
+
+        val state = SupertonicTtsEngine.BenchmarkState(status = "ready", rtf = 0.44f, updatedAt = 1234L)
+        val raw = SupertonicTtsEngine.serializeBenchmarkState(state)
+        val parsed = SupertonicTtsEngine.parseBenchmarkJson(raw)
+        assertEquals("ready", parsed?.status)
+        assertEquals(0.44f, parsed?.rtf ?: 0f, 0.001f)
+        assertEquals(1234L, parsed?.updatedAt)
+        assertEquals(" · Supertonic 3 ready (RTF 0.44)", SupertonicTtsEngine.formatStatusBadge(state))
+        assertEquals(
+            " · Supertonic 3 too slow (RTF 1.32)",
+            SupertonicTtsEngine.formatStatusBadge(SupertonicTtsEngine.BenchmarkState("too_slow", rtf = 1.32f)),
+        )
+        assertNull(SupertonicTtsEngine.parseBenchmarkJson("not-json"))
     }
 }

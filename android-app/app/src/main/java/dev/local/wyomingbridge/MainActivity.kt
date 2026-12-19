@@ -272,12 +272,7 @@ class MainActivity : Activity() {
                 "installedLangs=${langs.joinToString()}",
         )
 
-        val supStatus =
-            if (SupertonicTtsEngine.isAvailable(this)) {
-                " · Supertonic 3 ready (10 voices)"
-            } else {
-                ""
-            }
+        val supStatus = SupertonicTtsEngine.formatStatusBadge(SupertonicTtsEngine.readBenchmarkState(this))
         if (langs.isEmpty()) {
             ttsSummaryText.text = getString(R.string.tts_no_voices) + supStatus
             ttsVoiceList.removeAllViews()
