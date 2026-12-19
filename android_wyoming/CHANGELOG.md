@@ -1,3 +1,7 @@
+## 1.3.11
+
+- Label Supertonic 3 voices with gender (`Supertonic 3 · Female 1–5 (<locale>)` for `s0`–`s4`, `Supertonic 3 · Male 1–5 (<locale>)` for `s5`–`s9`).
+
 ## 1.3.10
 
 - Fix `wyoming-router.py` dropping `"installed": True` and `"description"` from aggregated TTS voices in `describe` responses (fixes `TypeError: TtsVoice.__init__() missing 1 required positional argument: 'installed'` on Home Assistant Wyoming reload and restores human-readable voice descriptions including Supertonic 3 voices).

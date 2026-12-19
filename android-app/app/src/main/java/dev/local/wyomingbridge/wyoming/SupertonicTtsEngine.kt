@@ -261,6 +261,9 @@ object SupertonicTtsEngine {
     fun stripClosingExpressionTags(text: String): String =
         CLOSING_EXPRESSION_TAG_REGEX.replace(text, " ").replace(MULTI_SPACE_REGEX, " ").trim()
 
+    fun speakerLabel(sid: Int): String =
+        if (sid in 0..4) "Female ${sid + 1}" else "Male ${sid - 4}"
+
     fun buildVoiceEntries(): List<JSONObject> =
         buildList {
             for (locale in ADVERTISED_LOCALES) {
@@ -268,7 +271,7 @@ object SupertonicTtsEngine {
                     add(
                         JSONObject()
                             .put("name", "$VOICE_PREFIX$locale-s$sid")
-                            .put("description", "Supertonic 3 · Voice $sid ($locale)")
+                            .put("description", "Supertonic 3 · ${speakerLabel(sid)} ($locale)")
                             .put("languages", JSONArray(listOf(locale)))
                             .put("quality", 500)
                             .put("latency", 100)
